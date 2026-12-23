@@ -169,6 +169,23 @@ func (c *Client) Watch(ctx context.Context, heard func(name string, count uint32
 	return nil
 }
 
+// Finish asks for an action and waits until it has come to its end. When there
+// was nothing to do, or it was refused at once, the event has no id.
+func (c *Client) Finish(ctx context.Context, req api.Request) (api.Event, error) {
+	a, err := c.Execute(ctx, req)
+	if err != nil {
+		return api.Event{}, err
+	}
+	if a.SnapshotID == "" {
+		state := map[string]string{api.StatusOK: api.StateDone, api.StatusDenied: api.StateRefused}[a.Status]
+		if state == "" {
+			state = api.StateFailed
+		}
+		return api.Event{State: state, Detail: a.Text}, nil
+	}
+	return c.Follow(ctx, a.SnapshotID, func(api.Event) {})
+}
+
 // Follow tells how an event goes on until it has come to its end, and returns it.
 func (c *Client) Follow(ctx context.Context, id string, tell func(api.Event)) (api.Event, error) {
 	ctx, cancel := context.WithCancel(ctx)

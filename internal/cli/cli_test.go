@@ -233,6 +233,20 @@ func TestQuestionBeforeUndo(t *testing.T) {
 	}
 }
 
+func TestPrepare(t *testing.T) {
+	why := ""
+	d := &desk{answer: api.Answer{Status: api.StatusOK, Text: text.New("Sistem güncel, sürüm 45.", "")}}
+	var o, e bytes.Buffer
+	a := App{Out: &o, Err: &e, Lang: "en", System: func() (System, error) { return d, nil }, NotNow: func(context.Context) string { return why }}
+	if code := a.Run(t.Context(), []string{"_prepare"}); code != 0 || len(d.calls) != 1 {
+		t.Errorf("exit code %d, %q", code, d.calls)
+	}
+	why = "the battery is low"
+	if code := a.Run(t.Context(), []string{"_prepare"}); code != 0 || len(d.calls) != 1 || !strings.Contains(o.String(), why) {
+		t.Errorf("exit code %d, %q, %s", code, d.calls, o.String())
+	}
+}
+
 func TestHelpHasEverything(t *testing.T) {
 	out, _, code := run(t, &desk{}, "tr", "help")
 	for _, c := range commands {

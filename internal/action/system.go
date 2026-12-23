@@ -4,10 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/Hale-Linux/core/internal/api"
+	"github.com/Hale-Linux/core/internal/atomicfile"
 	"github.com/Hale-Linux/core/internal/policy"
 	"github.com/Hale-Linux/core/internal/text"
 )
@@ -147,19 +150,25 @@ func imageUpgrade(ctx context.Context, w *World, c Call) (*Plan, error) {
 		return plan, nil
 	}
 	want := *i.Newer
+	if c.UID == 0 && (i.GoesBack || i.Previous != nil && i.Previous.Digest == want.Digest || unwanted(w) == want.Digest) {
+		// Somebody went back from this very version. Only a person brings it again.
+		plan.Nothing = text.New("Sürüm %s istenmemişti, kendiliğinden kurulmaz.", "Version %s was not wanted and is not installed on its own.").With(want.label())
+		return plan, nil
+	}
 	plan.Rows = []api.Row{
 		{Label: labelChange, Text: text.New("Sürüm %s yerine %s gelir.", "Version %[2]s replaces %[1]s.").With(i.Running.label(), want.label()), Code: want.Name},
 		row(labelHappens, "Arka planda indirilir, bilgisayarı yeniden başlatınca geçer. Dosyaların ve uygulamaların aynı kalır.",
 			"It is downloaded in the background and starts with the next restart. Your files and apps stay as they are."),
 	}
 	plan.Do = func(ctx context.Context, _ func(text.T)) (Result, error) {
-		if _, err := w.Programs.Run(ctx, Program{Name: "bootc-upgrade", Args: []string{"/usr/bin/bootc", "upgrade", "--quiet"}}); err != nil {
+		if _, err := w.Programs.Run(ctx, Program{Name: "bootc-upgrade", Limits: quietly(c.UID), Args: []string{"/usr/bin/bootc", "upgrade", "--quiet"}}); err != nil {
 			return Result{}, failure(err, "Sistem güncellenemedi, şimdiki sürüm aynen duruyor.", "The system was not updated. The current version is untouched.")
 		}
 		now, err := readImages(ctx, w)
 		if err != nil {
 			return Result{}, err
 		}
+		dislike(w, "")
 		if now.Next == nil {
 			return Result{}, problem("Güncelleme hazırlanamadı, şimdiki sürüm aynen duruyor.", "The update could not be prepared. The current version is untouched.", now.json())
 		}
@@ -167,6 +176,36 @@ func imageUpgrade(ctx context.Context, w *World, c Call) (*Plan, error) {
 			Back: back(toolPackages, "bootc_undo_upgrade", map[string]string{"digest": now.Next.Digest})}, nil
 	}
 	return plan, nil
+}
+
+// quietly keeps work that nobody asked for out of the way of everything else.
+func quietly(uid uint32) []string {
+	if uid != 0 {
+		return nil
+	}
+	return []string{"CPUWeight=idle", "IOSchedulingClass=idle", "Nice=15"}
+}
+
+// unwantedFile holds the version somebody did not want.
+const unwantedFile = "var/lib/hale/unwanted-version"
+
+func unwanted(w *World) string {
+	raw, err := os.ReadFile(filepath.Join(w.Root, unwantedFile))
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(raw))
+}
+
+// dislike remembers a version that shall not come back on its own. Failing to do so
+// is not worth a word: it would only be offered again.
+func dislike(w *World, digest string) {
+	name := filepath.Join(w.Root, unwantedFile)
+	if digest == "" {
+		_ = os.Remove(name)
+		return
+	}
+	_ = atomicfile.Write(name, []byte(digest+"\n"), 0o644)
 }
 
 var goBackTitles = Titles{text.New("Önceki sürüme dönülecek", "The computer will go back a version"), text.New("Önceki sürüm hazırlanıyor", "Preparing the previous version"),
@@ -238,6 +277,7 @@ func imageUndoUpgrade(ctx context.Context, w *World, c Call) (*Plan, error) {
 				if err != nil {
 					return Result{}, failure(err, "Bekleyen güncelleme iptal edilemedi.", "The waiting update could not be dropped.")
 				}
+				dislike(w, want)
 				return Result{Output: now.json(), Detail: text.New("Bilgisayar sürüm %s ile devam ediyor.", "The computer stays with version %s.").With(now.Running.label())}, nil
 			}}, nil
 	case i.Running.Digest == want:

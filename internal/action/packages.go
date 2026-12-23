@@ -145,7 +145,7 @@ func appInstall(_ context.Context, w *World, c Call) (*Plan, error) {
 	}
 	plan.Do = func(ctx context.Context, say func(text.T)) (Result, error) {
 		say(text.New("İndiriliyor.", "Downloading."))
-		_, err := w.Programs.Run(ctx, Program{Name: "flatpak-install", Line: func(line string) {
+		_, err := w.Programs.Run(ctx, Program{Name: "flatpak-install", Limits: quietly(c.UID), Line: func(line string) {
 			if strings.HasPrefix(line, "Installing ") && !strings.Contains(line, id) {
 				say(text.New("Gerekli parçalar indiriliyor.", "Downloading what it needs."))
 			} else if strings.HasPrefix(line, "Installing ") {

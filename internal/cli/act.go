@@ -183,6 +183,16 @@ func (a *App) update(ctx context.Context, args []string) error {
 	return a.request(ctx, args, "bootc_upgrade", "hale update")
 }
 
+// prepare downloads a new version when nobody asked for it, at a good moment. It
+// starts with the next restart, and it can be taken back like everything else.
+func (a *App) prepare(ctx context.Context) error {
+	if why := a.NotNow(ctx); why != "" {
+		fmt.Fprintln(a.Out, "not now:", why)
+		return nil
+	}
+	return a.request(ctx, nil, "bootc_upgrade", "")
+}
+
 func (a *App) rollback(ctx context.Context, args []string) error {
 	return a.request(ctx, args, "bootc_rollback", "hale rollback")
 }

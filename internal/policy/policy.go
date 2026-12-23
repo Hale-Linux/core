@@ -121,6 +121,9 @@ type File struct {
 		Remote string   `json:"remote"`
 		Refuse []string `json:"refuse"`
 	} `json:"apps"`
+	// Updates is "auto" when a new version of the system is downloaded by itself
+	// and starts with the next restart, "off" when somebody has to ask for it.
+	Updates     string            `json:"updates"`
 	Boxes       map[string]string `json:"boxes"`
 	BoxPackages map[string]string `json:"box_packages"`
 	Snapshots   struct {
@@ -164,6 +167,9 @@ func Load(shipped, local string) (p *Policy, problem error, err error) {
 func (p *Policy) check() error {
 	if !p.File.Mode.Valid() {
 		return fmt.Errorf("unknown mode %q", p.File.Mode)
+	}
+	if p.Updates != "auto" && p.Updates != "off" {
+		return fmt.Errorf("unknown choice for updates %q", p.Updates)
 	}
 	for name, tier := range p.Tiers {
 		if !tier.Valid() {

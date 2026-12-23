@@ -42,6 +42,7 @@
      "refuse": [], "critical": ["start", "enable"],
      "why": {"tr": "Başka bilgisayarlardan buraya girilebilir.", "en": "Other computers could log in to this one."}}
   ],
+  "updates": "auto",
   "apps": {"remote": "flathub", "refuse": []},
   "boxes": {
     "go": "registry.fedoraproject.org/fedora-toolbox:45",

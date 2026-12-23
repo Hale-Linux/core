@@ -54,6 +54,9 @@ type App struct {
 	Release  string // the text of /etc/os-release
 	System   func() (System, error)
 	Session  func() (Session, error)
+	// NotNow says why a new version shall not be downloaded without being asked
+	// for, or nothing when it may be.
+	NotNow func(context.Context) string
 }
 
 // Exit codes.
@@ -114,6 +117,8 @@ func (a *App) Run(ctx context.Context, args []string) int {
 		return good
 	case "_undoable": // for the completions of the shell
 		return a.finish(ctx, a.undoable(ctx))
+	case "_prepare": // for hale-update.timer
+		return a.finish(ctx, a.prepare(ctx))
 	}
 	for _, c := range commands {
 		if c.name == name {
