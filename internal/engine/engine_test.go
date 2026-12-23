@@ -83,6 +83,9 @@ func TestAskApproveUndo(t *testing.T) {
 	if e := b.event(back.ID); e.State != api.StateDone || e.Title.TR != "Bluetooth başlatıldı" || e.Undo != api.UndoNo || e.Actor != api.ActorUser {
 		t.Errorf("got %+v", e)
 	}
+	if a := b.undo(person, p.ID); a.Status != api.StatusOK || a.SnapshotID != back.ID {
+		t.Errorf("whoever asks again hears how it went: %+v", a)
+	}
 	if a := b.undo(person, p.ID); a.Status != api.StatusDenied {
 		t.Errorf("undone twice: %+v", a)
 	}
@@ -279,7 +282,7 @@ func TestResultWaitsForWhoAsksAgain(t *testing.T) {
 	p := b.wants(memo, restart)
 	b.approve(p)
 	eventually(t, "it runs", func() bool { return b.event(p.ID).State == api.StateRunning })
-	if a, _ := b.Submit(t.Context(), memo, restart, b.Times.Hold); a.Status != api.StatusRunning || a.SnapshotID != p.ID {
+	if a, _ := b.Submit(t.Context(), memo, restart, Wait{Hold: b.Times.Hold}); a.Status != api.StatusRunning || a.SnapshotID != p.ID {
 		t.Errorf("got %+v", a)
 	}
 	close(b.Gate)
@@ -289,7 +292,7 @@ func TestResultWaitsForWhoAsksAgain(t *testing.T) {
 	}
 	gone, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := b.Submit(gone, memo, restart, time.Second); err != nil {
+	if _, err := b.Submit(gone, memo, restart, Wait{Hold: time.Second}); err != nil {
 		t.Fatal(err)
 	}
 	if a := b.send(memo, restart); a.Status != api.StatusOK || a.SnapshotID != p.ID {

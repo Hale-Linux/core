@@ -77,7 +77,7 @@ func service(action, unit string) api.Request {
 // send asks for something until there is a decision, as the assistant does.
 func (b *bench) send(by Caller, r api.Request) api.Answer {
 	b.t.Helper()
-	return b.until(func() (api.Answer, error) { return b.Submit(b.t.Context(), by, r, b.Times.Hold) })
+	return b.until(func() (api.Answer, error) { return b.Submit(b.t.Context(), by, r, Wait{Hold: b.Times.Hold}) })
 }
 
 func (b *bench) until(ask func() (api.Answer, error)) api.Answer {
@@ -97,17 +97,19 @@ func (b *bench) until(ask func() (api.Answer, error)) api.Answer {
 
 func (b *bench) mode(by Caller, mode string) api.Answer {
 	b.t.Helper()
-	return b.until(func() (api.Answer, error) { return b.SetMode(b.t.Context(), by, mode, b.Times.Hold) })
+	return b.until(func() (api.Answer, error) { return b.SetMode(b.t.Context(), by, mode, Wait{Hold: b.Times.Hold}) })
 }
 
 func (b *bench) undo(by Caller, event string) api.Answer {
 	b.t.Helper()
-	return b.until(func() (api.Answer, error) { return b.Undo(b.t.Context(), by, event, b.Times.Hold) })
+	return b.until(func() (api.Answer, error) { return b.Undo(b.t.Context(), by, event, Wait{Hold: b.Times.Hold}) })
 }
 
 func (b *bench) retry(by Caller, event string) api.Answer {
 	b.t.Helper()
-	return b.until(func() (api.Answer, error) { return b.Retry(b.t.Context(), by, event, b.Times.Hold) })
+	return b.until(func() (api.Answer, error) {
+		return b.Retry(b.t.Context(), by, event, Wait{Hold: b.Times.Hold, Fresh: true})
+	})
 }
 
 func (b *bench) shown() int {

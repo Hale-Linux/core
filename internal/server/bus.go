@@ -19,9 +19,9 @@ import (
 //go:embed org.halelinux.System1.xml
 var interfaceXML string
 
-// busHold is how long a call on the bus may wait. Whoever calls has a window or
-// a line in a terminal that wants to say something soon.
-const busHold = 3 * time.Second
+// busWait is how calls on the bus wait. Whoever calls has a window or a line in a
+// terminal that wants to say something soon, and follows the event afterwards.
+var busWait = engine.Wait{Hold: 3 * time.Second, Fresh: true}
 
 // Bus is the object on the system bus.
 type Bus struct {
@@ -150,21 +150,31 @@ func (m methods) ListPending(sender dbus.Sender) (string, *dbus.Error) {
 	return encode(items)
 }
 
+func (m methods) Execute(sender dbus.Sender, request string) (string, *dbus.Error) {
+	return m.answer(sender, func(ctx context.Context, by engine.Caller) (api.Answer, error) {
+		var req api.Request
+		if err := json.Unmarshal([]byte(request), &req); len(request) > maxBody || err != nil {
+			return api.Answer{}, fmt.Errorf("%w: not a request", action.ErrBadRequest)
+		}
+		return m.bus.server.Engine.Submit(ctx, by, req, busWait)
+	})
+}
+
 func (m methods) Undo(sender dbus.Sender, event string) (string, *dbus.Error) {
 	return m.answer(sender, func(ctx context.Context, by engine.Caller) (api.Answer, error) {
-		return m.bus.server.Engine.Undo(ctx, by, event, busHold)
+		return m.bus.server.Engine.Undo(ctx, by, event, busWait)
 	})
 }
 
 func (m methods) Retry(sender dbus.Sender, event string) (string, *dbus.Error) {
 	return m.answer(sender, func(ctx context.Context, by engine.Caller) (api.Answer, error) {
-		return m.bus.server.Engine.Retry(ctx, by, event, busHold)
+		return m.bus.server.Engine.Retry(ctx, by, event, busWait)
 	})
 }
 
 func (m methods) SetMode(sender dbus.Sender, mode string) (string, *dbus.Error) {
 	return m.answer(sender, func(ctx context.Context, by engine.Caller) (api.Answer, error) {
-		return m.bus.server.Engine.SetMode(ctx, by, mode, busHold)
+		return m.bus.server.Engine.SetMode(ctx, by, mode, busWait)
 	})
 }
 

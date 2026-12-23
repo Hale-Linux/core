@@ -141,10 +141,10 @@ func TestOthersSeeAndDoNothing(t *testing.T) {
 	}
 	b.approve(b.Pending(memo)[0])
 	eventually(t, "it is done", func() bool { return b.event(stop).State == api.StateDone })
-	if _, err := b.Undo(t.Context(), stranger, stop, 0); err == nil {
+	if _, err := b.Undo(t.Context(), stranger, stop, Wait{}); err == nil {
 		t.Error("another person can undo it")
 	}
-	if _, err := b.Retry(t.Context(), stranger, p.ID, 0); err == nil {
+	if _, err := b.Retry(t.Context(), stranger, p.ID, Wait{}); err == nil {
 		t.Error("another person can repeat it")
 	}
 }
@@ -259,7 +259,7 @@ func TestTwoCallersAtOnce(t *testing.T) {
 	answers := make([]api.Answer, 8)
 	b.Times.Hold = 3 * time.Second
 	for i := range answers {
-		wg.Go(func() { answers[i], _ = b.Submit(t.Context(), memo, restart, b.Times.Hold) })
+		wg.Go(func() { answers[i], _ = b.Submit(t.Context(), memo, restart, Wait{Hold: b.Times.Hold}) })
 	}
 	eventually(t, "the question", func() bool { return len(b.Pending(memo)) == 1 })
 	time.Sleep(50 * time.Millisecond)

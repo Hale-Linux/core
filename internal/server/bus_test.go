@@ -158,6 +158,14 @@ func TestSystemBus(t *testing.T) {
 	if e := call(&answer, "Retry", events[0].ID); e != "" || answer.Status != api.StatusPending {
 		t.Errorf("got %+v, %s", answer, e)
 	}
+	if e := call(&answer, "Execute", `{"tool":"sys_systemd_manage","action":"status","args":{"unit":"cups"}}`); e != "" || answer.Status != api.StatusOK {
+		t.Errorf("got %+v, %s", answer, e)
+	}
+	for _, request := range []string{"", "[]", `{"tool":"hale","action":"mode","args":{"mode":"autonomous"}}`, `{"tool":"sys_systemd_manage","action":"status"}`} {
+		if e := call(&answer, "Execute", request); e != "Invalid" {
+			t.Errorf("%s: %q", request, e)
+		}
+	}
 	var mode string
 	if e := call(&answer, "SetMode", "everything"); e != "Invalid" {
 		t.Errorf("got %q", e)
@@ -169,7 +177,7 @@ func TestSystemBus(t *testing.T) {
 		t.Errorf("got %q, %s", mode, e)
 	}
 	r.With(func() { r.Away[worldtest.Deniz] = true })
-	for method, args := range map[string][]any{"Undo": {"x"}, "Retry": {"x"}, "Cancel": {"x"}, "SetMode": {"locked"}, "Lockdown": nil, "ShowApproval": nil} {
+	for method, args := range map[string][]any{"Execute": {"{}"}, "Undo": {"x"}, "Retry": {"x"}, "Cancel": {"x"}, "SetMode": {"locked"}, "Lockdown": nil, "ShowApproval": nil} {
 		if e := call(nil, method, args...); e != "NotAllowed" {
 			t.Errorf("%s from outside: %q", method, e)
 		}

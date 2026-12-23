@@ -13,8 +13,14 @@
     <method name="ListPending">
       <arg name="pending" type="s" direction="out"/>
     </method>
-    <!-- Takes an event back. The answer is that of /v1/execute; it comes after three seconds at the
-         latest, with "running" or "pending_approval" when the matter takes longer. -->
+    <!-- Request and answer are those of /v1/execute. The answer comes after three seconds at the
+         latest, with "running" or "pending_approval" when the matter takes longer; the event with
+         the id in "snapshot_id" then tells how it goes on. The same holds for Undo, Retry, SetMode. -->
+    <method name="Execute">
+      <arg name="request" type="s" direction="in"/>
+      <arg name="answer" type="s" direction="out"/>
+    </method>
+    <!-- Takes an event back. -->
     <method name="Undo">
       <arg name="event" type="s" direction="in"/>
       <arg name="answer" type="s" direction="out"/>
