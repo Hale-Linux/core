@@ -3,13 +3,16 @@ package bustest
 
 import (
 	"bufio"
+	"encoding/xml"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/godbus/dbus/v5"
+	"github.com/godbus/dbus/v5/introspect"
 )
 
 const config = `<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN" "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
@@ -83,4 +86,39 @@ func (b *Bus) Own(names ...string) *dbus.Conn {
 		}
 	}
 	return conn
+}
+
+// Conforms checks that an object has exactly the methods its description in XML
+// promises, with the same arguments.
+func Conforms(t *testing.T, description, iface string, object any) {
+	t.Helper()
+	var node introspect.Node
+	if err := xml.Unmarshal([]byte(description), &node); err != nil {
+		t.Fatal(err)
+	}
+	write := func(methods []introspect.Method) string {
+		var lines []string
+		for _, m := range methods {
+			in, out := "", ""
+			for _, a := range m.Args {
+				if a.Direction == "out" {
+					out += a.Type
+				} else {
+					in += a.Type
+				}
+			}
+			lines = append(lines, m.Name+"("+in+") → "+out)
+		}
+		slices.Sort(lines)
+		return strings.Join(lines, "\n")
+	}
+	for _, i := range node.Interfaces {
+		if i.Name == iface {
+			if promised, have := write(i.Methods), write(introspect.Methods(object)); promised != have {
+				t.Errorf("%s promises\n%s\nbut there is\n%s", iface, promised, have)
+			}
+			return
+		}
+	}
+	t.Errorf("%s is not described", iface)
 }

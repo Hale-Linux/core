@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Hale-Linux/core/internal/api"
+	"github.com/Hale-Linux/core/internal/memotest"
 	"github.com/Hale-Linux/core/internal/policy"
 	"github.com/Hale-Linux/core/internal/restore"
 	"github.com/Hale-Linux/core/internal/text"
@@ -204,7 +205,7 @@ func TestEveryAction(t *testing.T) {
 	}
 }
 
-const pointID = "01KCXNYEZ0000000000000000A"
+const pointID = memotest.PointID
 
 func point1(f *fake) {
 	dir := f.Policy.Snapshots.Store + "/1000/" + pointID

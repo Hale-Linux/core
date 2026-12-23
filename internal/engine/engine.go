@@ -27,6 +27,9 @@ type Caller struct {
 	UID   uint32
 	Actor string // one of the Actor values of the api package
 	Who   string // the name of the program, for the approval screen
+	// Direct is set when the person asked for it with their own hands, on the
+	// desktop or in a terminal, and expects to be asked back.
+	Direct bool
 }
 
 // Seats knows who sits at the computer.
@@ -93,8 +96,9 @@ type Engine struct {
 	shown   time.Time
 	pending sync.WaitGroup // jobs that are not settled
 
-	tell    sync.Mutex // guards the two below
+	tell    sync.Mutex // guards the one below
 	telling bool
+	asking  sync.Mutex // held while the list of questions is made and handed out
 }
 
 // New prepares an engine. The journal must be settled already.
@@ -124,34 +128,34 @@ func (e *Engine) Present(ctx context.Context, uid uint32) error {
 // is already on its way is not started again: the caller waits for the same one.
 // The error is only for requests that make no sense.
 func (e *Engine) Submit(ctx context.Context, by Caller, req api.Request, hold time.Duration) (api.Answer, error) {
-	return e.submit(ctx, by, req, "", hold, false)
+	return e.submit(ctx, by, req, hold, origin{})
 }
 
-// submit starts or joins a job. fresh wants a new one instead of a result that
-// nobody has picked up yet.
-func (e *Engine) submit(ctx context.Context, by Caller, req api.Request, undoes string, hold time.Duration, fresh bool) (api.Answer, error) {
-	inside := undoes != "" || req.Tool == "hale" && by.Actor == actorInside
-	def, args, err := action.Resolve(req, inside)
+// origin says how a request came about, when it did not simply come from outside.
+type origin struct {
+	undoes string // the event it takes back
+	inside bool   // the engine made it up itself: internal actions are fine
+	// fresh wants it done once more, not the result nobody has picked up yet.
+	fresh bool
+}
+
+// submit starts or joins a job.
+func (e *Engine) submit(ctx context.Context, by Caller, req api.Request, hold time.Duration, from origin) (api.Answer, error) {
+	def, args, err := action.Resolve(req, from.inside)
 	if err != nil {
 		return api.Answer{}, err
 	}
-	if by.Actor == actorInside {
-		by.Actor = api.ActorUser
-	}
 	reason := text.Clean(req.Reason, 280)
 	req = api.Request{Tool: def.Tool, Action: def.Name, Args: args}
-	j, refused := e.start(by, def, req, undoes, reason, fresh)
+	j, refused := e.start(by, def, req, reason, from)
 	if j == nil {
 		return refused, nil
 	}
-	if by.Actor == api.ActorUser && e.isWaiting(j) {
+	if by.Direct && e.isWaiting(j) {
 		e.show(false)
 	}
 	return e.wait(ctx, j, hold), nil
 }
-
-// actorInside marks requests that a method of the engine made up itself.
-const actorInside = "inside"
 
 // keyOf is the same for the same request of the same person.
 func keyOf(uid uint32, req api.Request, undoes string) string {
@@ -165,12 +169,12 @@ func keyOf(uid uint32, req api.Request, undoes string) string {
 }
 
 // start finds the job for a request or begins a new one.
-func (e *Engine) start(by Caller, def *action.Def, req api.Request, undoes, reason string, fresh bool) (*job, api.Answer) {
-	key := keyOf(by.UID, req, undoes)
+func (e *Engine) start(by Caller, def *action.Def, req api.Request, reason string, from origin) (*job, api.Answer) {
+	key := keyOf(by.UID, req, from.undoes)
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.tidy()
-	if j := e.jobs[key]; j != nil && !(fresh && j.settled()) {
+	if j := e.jobs[key]; j != nil && !(from.fresh && j.settled()) {
 		return j, api.Answer{}
 	}
 	mine := 0
@@ -182,8 +186,8 @@ func (e *Engine) start(by Caller, def *action.Def, req api.Request, undoes, reas
 	if mine >= maxJobs {
 		return nil, denied(tooMany)
 	}
-	j := &job{id: id.New(), key: key, by: by, def: def, req: req, undoes: undoes, reason: reason, done: make(chan struct{})}
-	j.rec = journal.Record{Request: &req, Undoes: undoes, Event: api.Event{ID: j.id, Time: e.world.Now().UnixMilli(), Actor: by.Actor, UID: by.UID,
+	j := &job{id: id.New(), key: key, by: by, def: def, req: req, undoes: from.undoes, reason: reason, done: make(chan struct{})}
+	j.rec = journal.Record{Request: &req, Undoes: from.undoes, Event: api.Event{ID: j.id, Time: e.world.Now().UnixMilli(), Actor: by.Actor, UID: by.UID,
 		Tool: def.Tool, Action: def.Name, Undo: api.UndoNo, Reason: reason}}
 	var ctx context.Context
 	ctx, j.stop = context.WithCancelCause(context.Background())
@@ -270,7 +274,7 @@ func (e *Engine) Undo(ctx context.Context, by Caller, event string, hold time.Du
 	}
 	req := *rec.Back
 	req.Reason = rec.Reason
-	return e.submit(ctx, by, req, rec.ID, hold, true)
+	return e.submit(ctx, by, req, hold, origin{undoes: rec.ID, inside: true, fresh: true})
 }
 
 // Retry asks for something again that failed or was refused.
@@ -285,18 +289,15 @@ func (e *Engine) Retry(ctx context.Context, by Caller, event string, hold time.D
 	if rec.Undoes != "" {
 		return e.Undo(ctx, by, rec.Undoes, hold)
 	}
-	if rec.Request.Tool == "hale" {
-		by.Actor = actorInside
-	}
 	req := *rec.Request
 	req.Reason = rec.Reason
-	return e.submit(ctx, by, req, "", hold, true)
+	// The mode is the one internal action that is asked for and not undone with.
+	return e.submit(ctx, by, req, hold, origin{inside: req.Tool == "hale", fresh: true})
 }
 
 // SetMode changes how much may be done without asking.
 func (e *Engine) SetMode(ctx context.Context, by Caller, mode string, hold time.Duration) (api.Answer, error) {
-	by.Actor = actorInside
-	return e.submit(ctx, by, api.Request{Tool: "hale", Action: "mode", Args: map[string]string{"mode": mode}}, "", hold, true)
+	return e.submit(ctx, by, api.Request{Tool: "hale", Action: "mode", Args: map[string]string{"mode": mode}}, hold, origin{inside: true, fresh: true})
 }
 
 // Mode returns the mode in force.

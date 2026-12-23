@@ -37,9 +37,9 @@ func (e *Engine) ask(ctx context.Context, j *job, plan *action.Plan, verdict pol
 	j.expiry = time.AfterFunc(e.Times.Expire, func() { e.withdraw(j, errExpired) })
 	e.mu.Unlock()
 	e.record(rec)
-	e.pendingChanged()
-	if j.by.Actor == api.ActorUser {
-		e.show(false) // the person asked for it and expects to be asked back
+	e.Announce()
+	if j.by.Direct {
+		e.show(false)
 	}
 	select {
 	case <-j.yes:
@@ -56,7 +56,7 @@ func (e *Engine) enough(j *job) text.T {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.tidy()
-	if _, ok := e.refused[j.key]; ok && j.by.Actor != api.ActorUser {
+	if _, ok := e.refused[j.key]; ok && !j.by.Direct {
 		return saidNoBefore
 	}
 	if len(e.noes[j.by.UID]) >= tiredAfter {
@@ -172,7 +172,7 @@ func (e *Engine) Approve(ctx context.Context, id, hash, with string) error {
 	}
 	if now.Hash != shown.Hash && !(shown.Needs == api.NeedsPassword && sameBut(now, shown)) {
 		j.waiting, j.plan = &now, plan
-		go e.pendingChanged()
+		go e.Announce()
 		return errChanged
 	}
 	j.plan, j.approved, j.waiting = plan, true, nil
@@ -180,7 +180,7 @@ func (e *Engine) Approve(ctx context.Context, id, hash, with string) error {
 		j.expiry.Stop()
 	}
 	j.yes <- true
-	go e.pendingChanged()
+	go e.Announce()
 	return nil
 }
 
@@ -213,7 +213,13 @@ func (e *Engine) Refuse(id string) error {
 	return nil
 }
 
-func (e *Engine) pendingChanged() { e.out.PendingChanged(e.allPending()) }
+// Announce hands out the list of questions. Whoever hears several lists hears
+// the newest one last.
+func (e *Engine) Announce() {
+	e.asking.Lock()
+	defer e.asking.Unlock()
+	e.out.PendingChanged(e.allPending())
+}
 
 // Show opens the approval screen for a person who wants to see it.
 func (e *Engine) Show(by Caller) error {

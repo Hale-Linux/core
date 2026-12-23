@@ -43,7 +43,7 @@ func TestSessionThingsJustHappen(t *testing.T) {
 	if n := len(b.Events(memo, 10, 0)); n != 1 {
 		t.Errorf("%d events", n)
 	}
-	same(t, b.done(), []string{"power power-saver"})
+	same(t, b.Done(), []string{"power power-saver"})
 }
 
 func TestAskApproveUndo(t *testing.T) {
@@ -57,7 +57,7 @@ func TestAskApproveUndo(t *testing.T) {
 	if e := b.event(p.ID); e.State != api.StateWaiting || e.Title.TR != "Bluetooth durdurulacak" {
 		t.Errorf("got %+v", e)
 	}
-	same(t, b.done(), nil)
+	same(t, b.Done(), nil)
 
 	b.approve(p)
 	a := b.send(memo, r) // the same request again hears the result
@@ -86,7 +86,7 @@ func TestAskApproveUndo(t *testing.T) {
 	if a := b.undo(person, p.ID); a.Status != api.StatusDenied {
 		t.Errorf("undone twice: %+v", a)
 	}
-	same(t, b.done(), []string{"stop bluetooth.service", "start bluetooth.service"})
+	same(t, b.Done(), []string{"stop bluetooth.service", "start bluetooth.service"})
 }
 
 func TestRefusal(t *testing.T) {
@@ -112,7 +112,7 @@ func TestRefusal(t *testing.T) {
 	if a := b.retry(person, p.ID); a.Status != api.StatusPending {
 		t.Errorf("got %+v", a)
 	}
-	same(t, b.done(), nil)
+	same(t, b.Done(), nil)
 }
 
 func TestNobodyAnswers(t *testing.T) {
@@ -126,7 +126,7 @@ func TestNobodyAnswers(t *testing.T) {
 	if err := b.Approve(t.Context(), p.ID, p.Hash, p.Needs); err == nil {
 		t.Error("an answer that comes too late must not count")
 	}
-	same(t, b.done(), nil)
+	same(t, b.Done(), nil)
 }
 
 func TestModes(t *testing.T) {
@@ -184,7 +184,7 @@ func TestModes(t *testing.T) {
 
 func TestLockdownStopsEverything(t *testing.T) {
 	b := newBench(t)
-	b.gate = make(chan struct{})
+	b.Gate = make(chan struct{})
 	running := b.wants(memo, restart)
 	b.approve(running)
 	eventually(t, "it runs", func() bool { return b.event(running.ID).State == api.StateRunning })
@@ -202,12 +202,12 @@ func TestLockdownStopsEverything(t *testing.T) {
 	if b.Mode() != policy.Locked {
 		t.Error("not locked")
 	}
-	same(t, b.done(), nil)
+	same(t, b.Done(), nil)
 }
 
 func TestCancel(t *testing.T) {
 	b := newBench(t)
-	b.gate = make(chan struct{})
+	b.Gate = make(chan struct{})
 	p := b.wants(memo, restart)
 	if err := b.Cancel(Caller{UID: ada}, p.ID); err == nil {
 		t.Error("somebody else must not cancel it")
@@ -228,13 +228,13 @@ func TestCancel(t *testing.T) {
 	if err := b.Cancel(person, p.ID); err == nil {
 		t.Error("there is nothing left to cancel")
 	}
-	same(t, b.done(), nil)
+	same(t, b.Done(), nil)
 }
 
 // A crash in the middle: what ran has failed, what waited is gone.
 func TestCrash(t *testing.T) {
 	b := newBench(t)
-	b.gate = make(chan struct{})
+	b.Gate = make(chan struct{})
 	running := b.wants(memo, restart)
 	b.approve(running)
 	eventually(t, "it runs", func() bool { return b.event(running.ID).State == api.StateRunning })
@@ -260,13 +260,13 @@ func TestWhatFailsSaysSo(t *testing.T) {
 	if a.Status != api.StatusFailed || !strings.Contains(a.Output, "does not exist") || len(b.Events(memo, 10, 0)) != 0 {
 		t.Errorf("got %+v", a)
 	}
-	b.boom = true
+	b.Boom = true
 	if a := b.send(memo, restart); a.Status != api.StatusFailed {
 		t.Errorf("a crash inside an action must not take the service down: %+v", a)
 	}
-	b.mu.Lock()
-	b.boom = false
-	b.mu.Unlock()
+	b.Mu.Lock()
+	b.Boom = false
+	b.Mu.Unlock()
 	if a := b.send(memo, service("status", "bluetooth")); a.Status != api.StatusOK {
 		t.Errorf("got %+v", a)
 	}
@@ -275,14 +275,14 @@ func TestWhatFailsSaysSo(t *testing.T) {
 // The assistant gives up waiting, the result is there when it asks again, once.
 func TestResultWaitsForWhoAsksAgain(t *testing.T) {
 	b := newBench(t)
-	b.gate = make(chan struct{})
+	b.Gate = make(chan struct{})
 	p := b.wants(memo, restart)
 	b.approve(p)
 	eventually(t, "it runs", func() bool { return b.event(p.ID).State == api.StateRunning })
 	if a, _ := b.Submit(t.Context(), memo, restart, b.Times.Hold); a.Status != api.StatusRunning || a.SnapshotID != p.ID {
 		t.Errorf("got %+v", a)
 	}
-	close(b.gate)
+	close(b.Gate)
 	eventually(t, "it is done", func() bool { return b.event(p.ID).State == api.StateDone })
 	if !b.Busy() {
 		t.Error("the service must stay for the result")
@@ -301,7 +301,7 @@ func TestResultWaitsForWhoAsksAgain(t *testing.T) {
 	if p2 := b.wants(memo, restart); p2.ID == p.ID {
 		t.Error("the next request is a new one")
 	}
-	same(t, b.done(), []string{"restart bluetooth.service"})
+	same(t, b.Done(), []string{"restart bluetooth.service"})
 }
 
 func TestRootIsNotAsked(t *testing.T) {

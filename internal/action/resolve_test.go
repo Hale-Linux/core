@@ -8,76 +8,39 @@ import (
 	"testing"
 
 	"github.com/Hale-Linux/core/internal/api"
+	"github.com/Hale-Linux/core/internal/memotest"
 	"github.com/Hale-Linux/core/internal/words"
 )
 
-// memoRequests is everything the assistant can send: its tools with all their
-// actions and arguments, as its tool descriptions have them. Every value is one a
-// model would really write.
-var memoRequests = []struct {
-	tool, action string
-	args         args
-}{
-	{"sys_systemd_manage", "status", args{"unit": "NetworkManager.service"}},
-	{"sys_systemd_manage", "logs", args{"unit": "NetworkManager.service", "lines": "50"}},
-	{"sys_systemd_manage", "start", args{"unit": "cups"}},
-	{"sys_systemd_manage", "stop", args{"unit": "cups.service"}},
-	{"sys_systemd_manage", "restart", args{"unit": "bluetooth.service", "lines": "50"}},
-	{"sys_systemd_manage", "enable", args{"unit": "fstrim.timer"}},
-	{"sys_systemd_manage", "disable", args{"unit": "cups.socket"}},
-	{"sys_package_env", "flatpak_install", args{"app_id": "org.mozilla.firefox"}},
-	{"sys_package_env", "flatpak_remove", args{"app_id": "com.github.tchx84.Flatseal"}},
-	{"sys_package_env", "distrobox_create", args{"name": "korteks-go", "template": "go"}},
-	{"sys_package_env", "distrobox_create", args{"name": "korteks-python-ai", "template": "python-ai", "command": ""}},
-	{"sys_package_env", "distrobox_exec", args{"name": "korteks-go", "command": "cd ~/proje && go test ./... | tail -5"}},
-	{"sys_package_env", "bootc_status", nil},
-	{"sys_package_env", "bootc_upgrade", nil},
-	{"sys_package_env", "bootc_rollback", nil},
-	{"sys_btrfs_snapshot", "create", args{"label": "Tema değişikliğinden önce"}},
-	{"sys_btrfs_snapshot", "list", nil},
-	{"sys_btrfs_snapshot", "diff", args{"base_id": pointID}},
-	{"sys_btrfs_snapshot", "diff", args{"base_id": pointID, "target_id": pointID}},
-	{"sys_btrfs_snapshot", "rollback", args{"snapshot_id": pointID}},
-	{"sys_kde_control", "display_set", args{"output": "eDP-1", "mode": "1920x1080@60", "scale": "1.25", "hdr": "false", "vrr": "automatic"}},
-	{"sys_kde_control", "audio_route", args{"node_id": "52"}},
-	{"sys_kde_control", "power_profile", args{"profile": "power-saver"}},
-	{"sys_kde_control", "theme_apply", args{"scheme": "BreezeDark"}},
-	{"sys_kde_control", "kwin_tile", args{"layout": "columns"}},
-	{"sys_gpu_model_orchestrator", "gpu_telemetry", nil},
-	{"sys_network_security", "audit", nil},
-	{"sys_network_security", "firewall_add_port", args{"port": "8080/tcp"}},
-	{"sys_network_security", "sandbox_run", args{"work_dir": "/home/deniz/proje", "command": "make test", "allow_net": "true"}},
-}
-
 func TestMemoRequestsAreUnderstood(t *testing.T) {
 	covered := map[string]bool{}
-	for _, m := range memoRequests {
+	for _, m := range memotest.Requests {
 		// The assistant's older and newer versions write the same thing differently.
-		repeated := args{"action": m.action}
-		for k, v := range m.args {
+		repeated := args{"action": m.Action}
+		for k, v := range m.Args {
 			repeated[k] = v
 		}
 		for _, req := range []api.Request{
-			{Tool: m.tool, Action: m.action, Args: m.args, Reason: "wifi sürekli kopuyor, bak bakalım"},
-			{Tool: m.tool, Action: m.action, Args: repeated, Approved: true},
+			{Tool: m.Tool, Action: m.Action, Args: m.Args, Reason: "wifi sürekli kopuyor, bak bakalım"},
+			{Tool: m.Tool, Action: m.Action, Args: repeated, Approved: true},
 		} {
 			d, a, err := Resolve(req, false)
 			if err != nil {
-				t.Errorf("%s %v: %v", m.action, req.Args, err)
+				t.Errorf("%s %v: %v", m.Action, req.Args, err)
 				continue
 			}
 			covered[d.Tool+"."+d.Name] = true
 			for name := range a {
 				if name == "action" {
-					t.Errorf("%s: an argument is left over: %v", m.action, a)
+					t.Errorf("%s: an argument is left over: %v", m.Action, a)
 				}
 			}
 		}
-		if !words.Known(m.tool, m.action) {
-			t.Errorf("there are no words for %s %s", m.tool, m.action)
+		if !words.Known(m.Tool, m.Action) {
+			t.Errorf("there are no words for %s %s", m.Tool, m.Action)
 		}
-		if !words.Performed(m.tool) {
-			t.Errorf("%s is not known as one of ours", m.tool)
+		if !words.Performed(m.Tool) {
+			t.Errorf("%s is not known as one of ours", m.Tool)
 		}
 	}
 	for _, d := range All() {

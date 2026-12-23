@@ -1,0 +1,51 @@
+<!DOCTYPE node PUBLIC "-//freedesktop//DTD D-BUS Object Introspection 1.0//EN" "http://www.freedesktop.org/standards/dbus/1.0/introspect.dtd">
+<node name="/org/halelinux/System1">
+  <!-- What Hale did, does and wants to do to this computer. A person sees their own requests and
+       what the computer did by itself. JSON is described in CONTRACTS.md, section 3. -->
+  <interface name="org.halelinux.System1">
+    <!-- JSON array of events, newest first; before is in milliseconds, 0 starts at the newest. -->
+    <method name="ListEvents">
+      <arg name="limit" type="u" direction="in"/>
+      <arg name="before" type="x" direction="in"/>
+      <arg name="events" type="s" direction="out"/>
+    </method>
+    <!-- JSON array of requests that wait for approval, newest first. -->
+    <method name="ListPending">
+      <arg name="pending" type="s" direction="out"/>
+    </method>
+    <!-- Takes an event back. The answer is that of /v1/execute; it comes after three seconds at the
+         latest, with "running" or "pending_approval" when the matter takes longer. -->
+    <method name="Undo">
+      <arg name="event" type="s" direction="in"/>
+      <arg name="answer" type="s" direction="out"/>
+    </method>
+    <!-- Asks once more for something that failed or was refused. -->
+    <method name="Retry">
+      <arg name="event" type="s" direction="in"/>
+      <arg name="answer" type="s" direction="out"/>
+    </method>
+    <!-- Withdraws a request that waits, or stops one that runs. -->
+    <method name="Cancel">
+      <arg name="event" type="s" direction="in"/>
+    </method>
+    <!-- Opens the approval screen. -->
+    <method name="ShowApproval"/>
+    <!-- locked, hybrid or autonomous -->
+    <method name="GetMode">
+      <arg name="mode" type="s" direction="out"/>
+    </method>
+    <method name="SetMode">
+      <arg name="mode" type="s" direction="in"/>
+      <arg name="answer" type="s" direction="out"/>
+    </method>
+    <!-- Locks at once, stops what runs and withdraws what waits. -->
+    <method name="Lockdown"/>
+    <signal name="EventsChanged"/>
+    <signal name="PendingChanged">
+      <arg name="count" type="u"/>
+    </signal>
+    <signal name="ModeChanged">
+      <arg name="mode" type="s"/>
+    </signal>
+  </interface>
+</node>

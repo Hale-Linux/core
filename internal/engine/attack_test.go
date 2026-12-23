@@ -36,7 +36,7 @@ func TestApprovalCountsOnce(t *testing.T) {
 	if err := b.Approve(t.Context(), p.ID, p2.Hash, p2.Needs); err == nil {
 		t.Error("the id of an old question was accepted")
 	}
-	same(t, b.done(), []string{"restart bluetooth.service"})
+	same(t, b.Done(), []string{"restart bluetooth.service"})
 }
 
 func TestApprovalMustMatch(t *testing.T) {
@@ -58,7 +58,7 @@ func TestApprovalMustMatch(t *testing.T) {
 			t.Errorf("%q was accepted", c)
 		}
 	}
-	same(t, b.done(), nil)
+	same(t, b.Done(), nil)
 	if n := len(b.Pending(memo)); n != 2 {
 		t.Errorf("a wrong approval must not use up the question, %d are left", n)
 	}
@@ -69,38 +69,38 @@ func TestApprovalMustMatch(t *testing.T) {
 func TestChangeBehindTheQuestion(t *testing.T) {
 	b := newBench(t)
 	p := b.wants(memo, service("stop", "bluetooth"))
-	b.mu.Lock()
-	b.units["bluetooth.service"].Followers = []string{"cups.service"}
-	b.mu.Unlock()
+	b.Mu.Lock()
+	b.Services["bluetooth.service"].Followers = []string{"cups.service"}
+	b.Mu.Unlock()
 	err := b.Approve(t.Context(), p.ID, p.Hash, p.Needs)
 	if s, ok := IsDecline(err); !ok || !strings.Contains(s.TR, "Yeniden bak") {
 		t.Fatalf("got %v", err)
 	}
-	same(t, b.done(), nil)
+	same(t, b.Done(), nil)
 	now := b.Pending(memo)[0]
 	if now.ID != p.ID || now.Hash == p.Hash || len(now.Rows) != len(p.Rows)+1 {
 		t.Errorf("got %+v", now)
 	}
 
 	// Worse: it would now take something protected down with it.
-	b.mu.Lock()
-	b.units["bluetooth.service"].Followers = []string{"haled.service"}
-	b.mu.Unlock()
+	b.Mu.Lock()
+	b.Services["bluetooth.service"].Followers = []string{"haled.service"}
+	b.Mu.Unlock()
 	if err := b.Approve(t.Context(), now.ID, now.Hash, now.Needs); err == nil {
 		t.Error("this must be refused")
 	}
 	if e := b.event(p.ID); e.State != api.StateRefused {
 		t.Errorf("got %+v", e)
 	}
-	same(t, b.done(), nil)
+	same(t, b.Done(), nil)
 }
 
 func TestLockedScreenNeedsPassword(t *testing.T) {
 	b := newBench(t)
 	p := b.wants(memo, restart)
-	b.mu.Lock()
-	b.locked[deniz] = true
-	b.mu.Unlock()
+	b.Mu.Lock()
+	b.Screen[deniz] = true
+	b.Mu.Unlock()
 	if err := b.Approve(t.Context(), p.ID, p.Hash, p.Needs); err == nil {
 		t.Fatal("holding a key must not be enough when the screen was locked meanwhile")
 	}
@@ -108,9 +108,9 @@ func TestLockedScreenNeedsPassword(t *testing.T) {
 	if now.Needs != api.NeedsPassword {
 		t.Fatalf("got %+v", now)
 	}
-	b.mu.Lock()
-	b.locked[deniz] = false
-	b.mu.Unlock()
+	b.Mu.Lock()
+	b.Screen[deniz] = false
+	b.Mu.Unlock()
 	b.approve(now) // more than is needed by now
 	if a := b.send(memo, restart); a.Status != api.StatusOK {
 		t.Errorf("got %+v", a)
@@ -152,16 +152,16 @@ func TestOthersSeeAndDoNothing(t *testing.T) {
 func TestPersonWhoLeftCannotBeAskedFor(t *testing.T) {
 	b := newBench(t)
 	p := b.wants(memo, restart)
-	b.mu.Lock()
-	b.away[deniz] = true
-	b.mu.Unlock()
+	b.Mu.Lock()
+	b.Away[deniz] = true
+	b.Mu.Unlock()
 	if err := b.Engine.Present(t.Context(), deniz); err == nil {
 		t.Error("somebody without a session was let in")
 	}
 	if err := b.Approve(t.Context(), p.ID, p.Hash, p.Needs); err == nil {
 		t.Error("an approval for somebody who has left was accepted")
 	}
-	same(t, b.done(), nil)
+	same(t, b.Done(), nil)
 }
 
 func TestChildCannotChangeTheSystem(t *testing.T) {
@@ -220,9 +220,9 @@ func TestFatigue(t *testing.T) {
 	if a := b.send(memo, power); a.Status != api.StatusOK {
 		t.Errorf("what needs no approval still works: %+v", a)
 	}
-	b.mu.Lock()
+	b.Mu.Lock()
 	b.Times.Tired = time.Nanosecond
-	b.mu.Unlock()
+	b.Mu.Unlock()
 	time.Sleep(time.Millisecond)
 	b.wants(memo, service("stop", unit(16)))
 }
@@ -286,7 +286,7 @@ func TestTwoCallersAtOnce(t *testing.T) {
 			t.Errorf("got %+v", a)
 		}
 	}
-	same(t, b.done(), []string{"restart bluetooth.service"})
+	same(t, b.Done(), []string{"restart bluetooth.service"})
 }
 
 func TestApproveAndRefuseAtOnce(t *testing.T) {
@@ -302,8 +302,8 @@ func TestApproveAndRefuseAtOnce(t *testing.T) {
 			t.Fatalf("approve: %v, refuse: %v", yes, no)
 		}
 		a := b.send(memo, restart)
-		if (yes == nil) != (a.Status == api.StatusOK) || len(b.done()) > 1 || (no == nil && len(b.done()) != 0) {
-			t.Fatalf("approve: %v, refuse: %v, answer %+v, done %v", yes, no, a, b.done())
+		if (yes == nil) != (a.Status == api.StatusOK) || len(b.Done()) > 1 || (no == nil && len(b.Done()) != 0) {
+			t.Fatalf("approve: %v, refuse: %v, answer %+v, done %v", yes, no, a, b.Done())
 		}
 	}
 }

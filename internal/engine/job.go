@@ -356,7 +356,7 @@ func (e *Engine) end(j *job, o outcome, onlyWaiting bool) bool {
 	close(j.done)
 	j.stop(nil)
 	if wasWaiting {
-		e.pendingChanged()
+		e.Announce()
 	}
 	e.pending.Done()
 	return true
