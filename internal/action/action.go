@@ -64,6 +64,8 @@ type Plan struct {
 	Undo   api.PendingUndo
 	// Tier makes the action stricter than usual.
 	Tier policy.Tier
+	// Own is set when only the person's own session is touched, not the system.
+	Own bool
 	// Admin keeps it from people who do not administer the computer.
 	Admin bool
 	// Refuse says why this may not be done at all.
@@ -99,6 +101,20 @@ func (p *Problem) Error() string {
 
 func problem(tr, en, output string) *Problem {
 	return &Problem{Text: text.New(tr, en), Output: output}
+}
+
+// TierOf is how much a plan touches. A setting on this computer can change the
+// usual tier, but nothing makes a protected thing less than critical.
+func (d *Def) TierOf(p *policy.Policy, plan *Plan) policy.Tier {
+	usual := d.Tier
+	if plan.Own && usual == policy.System {
+		usual = policy.Session
+	}
+	tier := p.TierOf(d.Tool, d.Name, usual)
+	if plan.Tier != "" {
+		tier = policy.Max(tier, plan.Tier)
+	}
+	return tier
 }
 
 // ErrBadRequest marks requests that make no sense, as opposed to those refused.

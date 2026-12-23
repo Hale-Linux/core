@@ -83,7 +83,7 @@ func TestEveryAction(t *testing.T) {
 		{services, "status", args{"unit": "plasma-plasmashell"}, nil, "", "", "the person's session", false},
 		{services, "logs", args{"unit": "bluetooth", "lines": "20"}, nil, "", "", "log line --unit=bluetooth.service", false},
 		{services, "restart", args{"unit": "bluetooth"}, nil, "Bluetooth yeniden başlatıldı", "", "state: active", false},
-		{services, "restart", args{"unit": "plasma-plasmashell"}, nil, "Masaüstü yeniden başlatıldı", policy.Session, "", false},
+		{services, "restart", args{"unit": "plasma-plasmashell"}, nil, "Masaüstü yeniden başlatıldı", "", "", false},
 		{services, "start", args{"unit": "cups"}, nil, "Yazdırma başlatıldı", "", "", true},
 		{services, "stop", args{"unit": "bluetooth.service"}, nil, "Bluetooth durduruldu", "", "", true},
 		{services, "stop", args{"unit": "NetworkManager"}, nil, "Ağ bağlantısı durduruldu", policy.Critical, "", true},
@@ -335,6 +335,23 @@ func TestFailures(t *testing.T) {
 	_, p, _ := plan(t, f, api.Request{Tool: "sys_package_env", Action: "distrobox_exec", Args: args{"name": "go", "command": "exit 3"}}, false)
 	if _, err := do(t, p); !strings.Contains(err.Error(), "exit code 3\nhalf of it") {
 		t.Errorf("got %v", err)
+	}
+}
+
+// The person's own services are their own business, unless the session depends on them.
+func TestOwnServices(t *testing.T) {
+	f := newFake(t)
+	f.own["bus"] = &Unit{ID: "dbus-broker.service", Load: "loaded", Active: "active"}
+	d, p, err := plan(t, f, api.Request{Tool: toolServices, Action: "restart", Args: args{"unit": "plasma-plasmashell"}}, false)
+	if err != nil || d.TierOf(f.Policy, p) != policy.Session {
+		t.Errorf("got %v, %v", d.TierOf(f.Policy, p), err)
+	}
+	if _, p, err := plan(t, f, api.Request{Tool: toolServices, Action: "restart", Args: args{"unit": "dbus-broker"}}, false); err != nil || p.Refuse.Empty() {
+		t.Errorf("the bus of the session must be protected as well: %+v, %v", p, err)
+	}
+	d, p, err = plan(t, f, api.Request{Tool: toolServices, Action: "restart", Args: args{"unit": "bluetooth"}}, false)
+	if err != nil || d.TierOf(f.Policy, p) != policy.System {
+		t.Errorf("got %v, %v", d.TierOf(f.Policy, p), err)
 	}
 }
 

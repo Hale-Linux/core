@@ -1,0 +1,390 @@
+package engine
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"runtime/debug"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/Hale-Linux/core/internal/action"
+	"github.com/Hale-Linux/core/internal/api"
+	"github.com/Hale-Linux/core/internal/journal"
+	"github.com/Hale-Linux/core/internal/policy"
+	"github.com/Hale-Linux/core/internal/text"
+)
+
+// job is one request on its way. Fields below the lock line belong to Engine.mu.
+type job struct {
+	id     string
+	key    string
+	by     Caller
+	def    *action.Def
+	req    api.Request // as it is performed
+	undoes string
+	reason string
+	done   chan struct{} // closed when settled
+	stop   context.CancelCauseFunc
+
+	// guarded by Engine.mu
+	rec      journal.Record
+	plan     *action.Plan
+	ring     int
+	waiting  *api.Pending // while the person is asked
+	deciding bool         // an approval is being checked
+	expiry   *time.Timer
+	yes      chan bool // buffered; the person's decision
+	approved bool
+	answer   api.Answer
+	at       time.Time // settled
+}
+
+func (j *job) settled() bool { return !j.at.IsZero() }
+
+// outcome is how a job ends.
+type outcome struct {
+	state  string // of the event
+	detail text.T
+	result action.Result
+	output string
+	reason string // for the assistant
+	silent bool   // nothing was done and nobody needs to read about it
+}
+
+// Why a job was stopped from outside.
+var (
+	errCancelled = errors.New("cancelled")
+	errLocked    = errors.New("locked")
+	errClosing   = errors.New("closing")
+	errExpired   = errors.New("expired")
+	errAway      = errors.New("away")
+	errSaidNo    = errors.New("no")
+)
+
+func detailOf(cause error) text.T {
+	switch cause {
+	case errLocked:
+		return text.New("Yardımcı kilitlenince durduruldu.", "It was stopped when the assistant was locked.")
+	case errClosing:
+		return text.New("Bilgisayar kapanırken durduruldu.", "It was stopped while the computer was shutting down.")
+	case errExpired:
+		return text.New("Yanıt gelmedi, hiçbir şey değişmedi.", "There was no answer. Nothing was changed.")
+	case errAway:
+		return text.New("Oturum kapandı, hiçbir şey değişmedi.", "The session ended. Nothing was changed.")
+	case errSaidNo:
+		return text.New("İzin vermedin, hiçbir şey değişmedi.", "You did not allow it. Nothing was changed.")
+	}
+	return text.New("Vazgeçildi.", "It was called off.")
+}
+
+// Reasons to refuse without asking anybody.
+var (
+	tooMany       = text.New("Aynı anda çok fazla istek var.", "There are too many requests at the same time.")
+	notUndoable   = text.New("Bu iş geri alınamaz ya da zaten geri alındı.", "This cannot be undone, or it was undone already.")
+	notRepeatable = text.New("Yalnızca olmayan işler yeniden denenir.", "Only something that did not work can be tried again.")
+	onlyAdmins    = text.New("Bunu yalnızca bilgisayarın yöneticisi yapabilir.", "Only an administrator of this computer can do this.")
+	modeLocked    = text.New("Yardımcı kilitli, sisteme dokunamaz.", "The assistant is locked and cannot touch the system.")
+	saidNoBefore  = text.New("Az önce izin vermedin, yeniden sorulmadı.", "You said no a moment ago, so it was not asked again.")
+	tired         = text.New("Üst üste çok fazla izin istendi, bir süre yeni istek sorulmayacak.", "Too many approvals were asked for in a row. No more will be asked for a while.")
+)
+
+func denied(why text.T) api.Answer { return api.Answer{Status: api.StatusDenied, Reason: why.EN} }
+
+func ringOf(t policy.Tier) int {
+	switch t {
+	case policy.Session:
+		return 1
+	case policy.System:
+		return 2
+	case policy.Critical:
+		return 3
+	}
+	return 0
+}
+
+// work carries a job from the request to its end.
+func (e *Engine) work(ctx context.Context, j *job) {
+	defer j.stop(nil)
+	defer func() {
+		if r := recover(); r != nil {
+			e.log.Error("an action crashed", "action", j.def.Name, "panic", r, "stack", string(debug.Stack()))
+			e.settle(j, outcome{state: api.StateFailed, detail: text.New("Beklenmeyen bir hata oldu.", "Something unexpected went wrong."), output: "internal error"})
+		}
+	}()
+	plan, err := e.makePlan(ctx, j, false)
+	if err != nil {
+		o := e.failed(ctx, err)
+		o.silent = true // nothing was tried
+		e.settle(j, o)
+		return
+	}
+	if !plan.Nothing.Empty() {
+		e.settle(j, outcome{state: api.StateDone, detail: plan.Nothing, output: plan.Nothing.EN, silent: true})
+		return
+	}
+	verdict, why := e.decide(j, plan)
+	e.mu.Lock()
+	j.plan, j.ring = plan, ringOf(j.def.TierOf(e.policy, plan))
+	e.mu.Unlock()
+	switch verdict {
+	case policy.Refuse:
+		e.settle(j, outcome{state: api.StateRefused, detail: why, reason: why.EN, silent: e.known(j.key)})
+		return
+	case policy.Hold, policy.Password:
+		if !e.ask(ctx, j, plan, verdict) {
+			return
+		}
+	case policy.Run:
+		if j.by.UID != 0 && j.ring > 0 && !e.within(j.by.UID) {
+			e.settle(j, outcome{state: api.StateRefused, detail: tooMany, reason: tooMany.EN, silent: true})
+			return
+		}
+	}
+	e.carryOut(ctx, j)
+}
+
+// known reports whether a refusal by the rules need not be written down again.
+// Whoever keeps asking must not push everything else out of the journal.
+func (e *Engine) known(key string) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.tidy()
+	if _, ok := e.barred[key]; ok || len(e.barred) >= maxBarred {
+		return true
+	}
+	e.barred[key] = time.Now()
+	return false
+}
+
+// within counts a change that is made without asking and reports whether there
+// have not been too many of them.
+func (e *Engine) within(uid uint32) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.tidy()
+	if len(e.changes[uid]) >= maxChanges {
+		return false
+	}
+	e.changes[uid] = append(e.changes[uid], time.Now())
+	return true
+}
+
+func (e *Engine) makePlan(ctx context.Context, j *job, again bool) (*action.Plan, error) {
+	limit := e.Times.Plan
+	if again {
+		limit = e.Times.Recheck
+	}
+	ctx, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+	return j.def.Plan(ctx, e.world, action.Call{UID: j.by.UID, Admin: e.admin(j.by), Args: j.req.Args, Again: again})
+}
+
+func (e *Engine) admin(by Caller) bool { return by.UID == 0 || e.seats.Admin(by.UID) }
+
+// decide applies the rules to a plan.
+func (e *Engine) decide(j *job, plan *action.Plan) (policy.Verdict, text.T) {
+	if !plan.Refuse.Empty() {
+		return policy.Refuse, plan.Refuse
+	}
+	tier := j.def.TierOf(e.policy, plan)
+	if (j.def.Admin || plan.Admin || tier == policy.System || tier == policy.Critical) && !e.admin(j.by) {
+		return policy.Refuse, onlyAdmins
+	}
+	verdict := policy.Decide(e.policy.Mode(), tier)
+	if j.by.UID == 0 {
+		return policy.Run, text.T{} // root can do all of this anyway, and nobody is there to ask
+	}
+	if plan.Always {
+		return policy.Password, text.T{}
+	}
+	if verdict == policy.Refuse {
+		return verdict, modeLocked
+	}
+	return verdict, text.T{}
+}
+
+// carryOut does what was planned, one job at a time in each lane.
+func (e *Engine) carryOut(ctx context.Context, j *job) {
+	read := j.def.TierOf(e.policy, j.plan) == policy.Read
+	if !read {
+		e.mu.Lock()
+		j.rec.State, j.rec.Title, j.rec.Detail = api.StateRunning, j.plan.Titles.Doing, text.T{}
+		rec := j.rec
+		e.mu.Unlock()
+		e.record(rec)
+	}
+	leave, ok := e.enter(ctx, j)
+	if !ok {
+		e.settle(j, e.failed(ctx, ctx.Err()))
+		return
+	}
+	defer leave()
+	limit := j.def.Limit
+	if limit == 0 {
+		limit = time.Minute
+	}
+	doing, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+	result, err := j.plan.Do(doing, func(s text.T) {
+		if read {
+			return
+		}
+		e.mu.Lock()
+		j.rec.Detail = s
+		rec := j.rec
+		e.mu.Unlock()
+		e.journal.Note(rec)
+		e.changed()
+	})
+	if err != nil {
+		o := e.failed(doing, err)
+		o.silent = read
+		e.settle(j, o)
+		return
+	}
+	e.settle(j, outcome{state: api.StateDone, detail: result.Detail, output: result.Output, result: result, silent: read})
+}
+
+// enter waits for the turn of a job in its lane.
+func (e *Engine) enter(ctx context.Context, j *job) (leave func(), ok bool) {
+	if j.def.Lane == "" {
+		return func() {}, true
+	}
+	e.mu.Lock()
+	lane := e.lanes[j.def.Lane]
+	if lane == nil {
+		lane = make(chan struct{}, 1)
+		e.lanes[j.def.Lane] = lane
+	}
+	e.mu.Unlock()
+	select {
+	case lane <- struct{}{}:
+		return func() { <-lane }, true
+	case <-ctx.Done():
+		return nil, false
+	}
+}
+
+// failed describes an error to the person and to the assistant.
+func (e *Engine) failed(ctx context.Context, err error) outcome {
+	if ctx.Err() != nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		if cause := context.Cause(ctx); cause != nil && !errors.Is(cause, context.DeadlineExceeded) && !errors.Is(cause, context.Canceled) {
+			why := detailOf(cause)
+			return outcome{state: api.StateFailed, detail: why, reason: why.EN}
+		}
+		why := text.New("Çok uzun sürdü, durduruldu.", "It took too long and was stopped.")
+		return outcome{state: api.StateFailed, detail: why, reason: why.EN}
+	}
+	var p *action.Problem
+	if errors.As(err, &p) {
+		return outcome{state: api.StateFailed, detail: p.Text, output: p.Output, reason: p.Text.EN}
+	}
+	e.log.Error("an action failed", "error", err)
+	why := text.New("Beklenmeyen bir hata oldu.", "Something unexpected went wrong.")
+	return outcome{state: api.StateFailed, detail: why, output: err.Error(), reason: why.EN}
+}
+
+// settle ends a job, once.
+func (e *Engine) settle(j *job, o outcome) { e.end(j, o, false) }
+
+// withdraw ends a job only if the person is still being asked. It reports false
+// when an approval came first: then the job is on its way.
+func (e *Engine) withdraw(j *job, cause error) bool {
+	return e.end(j, outcome{state: api.StateRefused, detail: detailOf(cause)}, true)
+}
+
+// end writes the event down, marks an event that was undone and lets everybody
+// who waits know.
+func (e *Engine) end(j *job, o outcome, onlyWaiting bool) bool {
+	e.mu.Lock()
+	if j.settled() || onlyWaiting && j.waiting == nil {
+		e.mu.Unlock()
+		return false
+	}
+	j.at = time.Now()
+	wasWaiting := j.waiting != nil
+	j.waiting = nil
+	if j.expiry != nil {
+		j.expiry.Stop()
+	}
+	status := map[string]string{api.StateDone: api.StatusOK, api.StateFailed: api.StatusFailed, api.StateRefused: api.StatusDenied}[o.state]
+	j.answer = api.Answer{Status: status, Ring: j.ring, Output: clip(o.output), Reason: o.reason}
+	if status == api.StatusDenied && o.reason == "" {
+		j.answer.Reason = o.detail.EN
+	}
+	rec := j.rec
+	if j.plan != nil && !o.silent {
+		rec.State, rec.Detail = o.state, o.detail
+		titles := j.plan.Titles
+		switch o.state {
+		case api.StateDone:
+			rec.Title = titles.Done
+			if !o.result.Title.Done.Empty() {
+				rec.Title = o.result.Title.Done
+			}
+			if j.approved {
+				rec.Detail = joined(text.New("Onayınla yapıldı.", "Done with your approval."), o.detail)
+			}
+			if rec.Back = o.result.Back; rec.Back != nil && j.undoes == "" {
+				rec.Undo = api.UndoYes
+			}
+		case api.StateFailed:
+			rec.Title = titles.Failed
+		case api.StateRefused:
+			rec.Title = titles.Refused
+		}
+		j.answer.SnapshotID, j.answer.UndoAvailable = j.id, rec.Undo == api.UndoYes
+	}
+	j.rec = rec
+	if j.def.TierOf(e.policy, orEmpty(j.plan)) == policy.Read && e.jobs[j.key] == j {
+		delete(e.jobs, j.key) // what was read a while ago is of no use later
+	}
+	e.mu.Unlock()
+
+	// First on the disk, then to whoever waits.
+	if j.plan != nil && !o.silent {
+		e.record(rec)
+		if o.state == api.StateDone && j.undoes != "" {
+			if old, ok := e.journal.Get(j.undoes); ok {
+				old.State, old.Undo = api.StateUndone, api.UndoDone
+				e.record(old)
+			}
+		}
+	}
+	close(j.done)
+	j.stop(nil)
+	if wasWaiting {
+		e.pendingChanged()
+	}
+	e.pending.Done()
+	return true
+}
+
+func orEmpty(p *action.Plan) *action.Plan {
+	if p == nil {
+		return &action.Plan{}
+	}
+	return p
+}
+
+func joined(a, b text.T) text.T {
+	if b.Empty() {
+		return a
+	}
+	return text.New(a.TR+" "+b.TR, a.EN+" "+b.EN)
+}
+
+// clip keeps the end of a long output, which is where results and errors are.
+func clip(s string) string {
+	s = strings.ToValidUTF8(s, "\ufffd")
+	if len(s) <= maxOutput {
+		return s
+	}
+	cut := len(s) - maxOutput
+	for cut < len(s) && !utf8.RuneStart(s[cut]) {
+		cut++
+	}
+	return fmt.Sprintf("[%d bytes left out]\n%s", cut, s[cut:])
+}

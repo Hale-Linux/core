@@ -165,6 +165,14 @@ func (j *Journal) remember(rec Record) {
 
 func open(r Record) bool { return r.State == api.StateRunning || r.State == api.StateWaiting }
 
+// Note changes what is known about an event without writing it down, for progress
+// that nobody needs after a restart.
+func (j *Journal) Note(rec Record) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	j.remember(rec)
+}
+
 // Put writes a record and only returns once it is on the disk.
 func (j *Journal) Put(rec Record) error {
 	if rec.ID == "" {

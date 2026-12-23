@@ -1,0 +1,446 @@
+// Package engine decides about requests: what runs at once, what the person is
+// asked about, what is refused. It carries out what was agreed to, writes down
+// what happened and takes it back when asked to.
+package engine
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/Hale-Linux/core/internal/action"
+	"github.com/Hale-Linux/core/internal/api"
+	"github.com/Hale-Linux/core/internal/id"
+	"github.com/Hale-Linux/core/internal/journal"
+	"github.com/Hale-Linux/core/internal/policy"
+	"github.com/Hale-Linux/core/internal/text"
+)
+
+// Caller is who asks, as the kernel tells it and not as the caller says.
+type Caller struct {
+	UID   uint32
+	Actor string // one of the Actor values of the api package
+	Who   string // the name of the program, for the approval screen
+}
+
+// Seats knows who sits at the computer.
+type Seats interface {
+	// Present reports whether a person has an active session on this computer.
+	Present(ctx context.Context, uid uint32) (bool, error)
+	// Locked reports whether the screen of that session is locked.
+	Locked(ctx context.Context, uid uint32) bool
+	// Admin reports whether a person administers the computer.
+	Admin(uid uint32) bool
+}
+
+// Listener hears about changes. Its methods return quickly.
+type Listener interface {
+	EventsChanged()
+	PendingChanged([]api.Pending)
+	ModeChanged(policy.Mode)
+	// Show asks for the approval screen.
+	Show()
+}
+
+// Errors for callers who did something wrong.
+var (
+	ErrUnknown = errors.New("nothing with this id")
+	ErrAway    = errors.New("only somebody who sits at this computer can ask")
+)
+
+// Times are the waiting times. Tests make them short.
+type Times struct {
+	Hold    time.Duration // how long an answer may take before "not yet" is one
+	Expire  time.Duration // how long a question stays open
+	Keep    time.Duration // how long a result waits for somebody who asks again
+	Cool    time.Duration // how long a refused request is not asked again
+	Plan    time.Duration // how long working something out may take
+	Tired   time.Duration // the time in which too many refusals count
+	Recheck time.Duration // how long the second look before the deed may take
+}
+
+const (
+	tiredAfter = 5   // refusals after which nothing more is asked for a while
+	maxChanges = 100 // changes without asking in the same time
+	maxBarred  = 20  // refusals by the rules that are written down in the same time
+	maxJobs    = 16  // of one person at once
+	maxOutput  = 60 << 10
+)
+
+// Engine is safe for use by several goroutines.
+type Engine struct {
+	world   *action.World
+	journal *journal.Journal
+	policy  *policy.Policy
+	seats   Seats
+	out     Listener
+	log     *slog.Logger
+	Times   Times
+
+	mu      sync.Mutex
+	jobs    map[string]*job        // by key; settled ones only until somebody has heard the result
+	refused map[string]time.Time   // by the person, by key
+	noes    map[uint32][]time.Time // refusals of a person
+	changes map[uint32][]time.Time // changes that were made without asking
+	barred  map[string]time.Time   // refused by the rules and written down, by key
+	lanes   map[string]chan struct{}
+	shown   time.Time
+	pending sync.WaitGroup // jobs that are not settled
+
+	tell    sync.Mutex // guards the two below
+	telling bool
+}
+
+// New prepares an engine. The journal must be settled already.
+func New(w *action.World, j *journal.Journal, s Seats, out Listener, log *slog.Logger) *Engine {
+	a := w.Policy.Approval
+	e := &Engine{world: w, journal: j, policy: w.Policy, seats: s, out: out, log: log,
+		Times: Times{Hold: time.Duration(a.HoldSeconds) * time.Second, Expire: time.Duration(a.ExpiresSeconds) * time.Second, Keep: 10 * time.Minute,
+			Cool: time.Minute, Plan: 90 * time.Second, Tired: 10 * time.Minute, Recheck: 20 * time.Second},
+		jobs: map[string]*job{}, refused: map[string]time.Time{}, noes: map[uint32][]time.Time{},
+		changes: map[uint32][]time.Time{}, barred: map[string]time.Time{}, lanes: map[string]chan struct{}{}}
+	w.SetMode = e.applyMode
+	return e
+}
+
+// Present checks that a caller may ask at all.
+func (e *Engine) Present(ctx context.Context, uid uint32) error {
+	if uid == 0 {
+		return nil
+	}
+	if ok, err := e.seats.Present(ctx, uid); err != nil || !ok {
+		return errors.Join(ErrAway, err)
+	}
+	return nil
+}
+
+// Submit performs a request and waits up to hold for the result. A request that
+// is already on its way is not started again: the caller waits for the same one.
+// The error is only for requests that make no sense.
+func (e *Engine) Submit(ctx context.Context, by Caller, req api.Request, hold time.Duration) (api.Answer, error) {
+	return e.submit(ctx, by, req, "", hold, false)
+}
+
+// submit starts or joins a job. fresh wants a new one instead of a result that
+// nobody has picked up yet.
+func (e *Engine) submit(ctx context.Context, by Caller, req api.Request, undoes string, hold time.Duration, fresh bool) (api.Answer, error) {
+	inside := undoes != "" || req.Tool == "hale" && by.Actor == actorInside
+	def, args, err := action.Resolve(req, inside)
+	if err != nil {
+		return api.Answer{}, err
+	}
+	if by.Actor == actorInside {
+		by.Actor = api.ActorUser
+	}
+	reason := text.Clean(req.Reason, 280)
+	req = api.Request{Tool: def.Tool, Action: def.Name, Args: args}
+	j, refused := e.start(by, def, req, undoes, reason, fresh)
+	if j == nil {
+		return refused, nil
+	}
+	if by.Actor == api.ActorUser && e.isWaiting(j) {
+		e.show(false)
+	}
+	return e.wait(ctx, j, hold), nil
+}
+
+// actorInside marks requests that a method of the engine made up itself.
+const actorInside = "inside"
+
+// keyOf is the same for the same request of the same person.
+func keyOf(uid uint32, req api.Request, undoes string) string {
+	raw, _ := json.Marshal(struct {
+		UID    uint32
+		Req    api.Request
+		Undoes string
+	}{uid, req, undoes})
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:])
+}
+
+// start finds the job for a request or begins a new one.
+func (e *Engine) start(by Caller, def *action.Def, req api.Request, undoes, reason string, fresh bool) (*job, api.Answer) {
+	key := keyOf(by.UID, req, undoes)
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.tidy()
+	if j := e.jobs[key]; j != nil && !(fresh && j.settled()) {
+		return j, api.Answer{}
+	}
+	mine := 0
+	for _, j := range e.jobs {
+		if j.by.UID == by.UID && !j.settled() {
+			mine++
+		}
+	}
+	if mine >= maxJobs {
+		return nil, denied(tooMany)
+	}
+	j := &job{id: id.New(), key: key, by: by, def: def, req: req, undoes: undoes, reason: reason, done: make(chan struct{})}
+	j.rec = journal.Record{Request: &req, Undoes: undoes, Event: api.Event{ID: j.id, Time: e.world.Now().UnixMilli(), Actor: by.Actor, UID: by.UID,
+		Tool: def.Tool, Action: def.Name, Undo: api.UndoNo, Reason: reason}}
+	var ctx context.Context
+	ctx, j.stop = context.WithCancelCause(context.Background())
+	e.jobs[key] = j
+	e.pending.Add(1)
+	go e.work(ctx, j)
+	return j, api.Answer{}
+}
+
+// tidy forgets results nobody came back for. The caller holds the lock.
+func (e *Engine) tidy() {
+	now := time.Now()
+	for key, j := range e.jobs {
+		if j.settled() && now.Sub(j.at) > e.Times.Keep {
+			delete(e.jobs, key)
+		}
+	}
+	for key, at := range e.refused {
+		if now.Sub(at) > e.Times.Cool {
+			delete(e.refused, key)
+		}
+	}
+	for key, at := range e.barred {
+		if now.Sub(at) > e.Times.Tired {
+			delete(e.barred, key)
+		}
+	}
+	for _, times := range []map[uint32][]time.Time{e.noes, e.changes} {
+		for uid, list := range times {
+			if list = slices.DeleteFunc(list, func(at time.Time) bool { return now.Sub(at) > e.Times.Tired }); len(list) == 0 {
+				delete(times, uid)
+			} else {
+				times[uid] = list
+			}
+		}
+	}
+}
+
+func (e *Engine) isWaiting(j *job) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return j.waiting != nil
+}
+
+func (e *Engine) isSettled(j *job) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return j.settled()
+}
+
+// wait returns the answer of a job, or how it stands when hold is over.
+func (e *Engine) wait(ctx context.Context, j *job, hold time.Duration) api.Answer {
+	timer := time.NewTimer(hold)
+	defer timer.Stop()
+	select {
+	case <-j.done:
+	case <-timer.C:
+	case <-ctx.Done():
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if !j.settled() {
+		a := api.Answer{Status: api.StatusRunning, Ring: j.ring, SnapshotID: j.id}
+		if j.waiting != nil {
+			a.Status, a.Reason = api.StatusPending, "The person has not decided yet. Nothing was done."
+		}
+		return a
+	}
+	// Whoever is gone has not heard the result: it stays for the next one who asks.
+	if ctx.Err() == nil && e.jobs[j.key] == j {
+		delete(e.jobs, j.key)
+	}
+	return j.answer
+}
+
+// Undo takes an event back.
+func (e *Engine) Undo(ctx context.Context, by Caller, event string, hold time.Duration) (api.Answer, error) {
+	rec, ok := e.journal.Get(event)
+	if !ok || !e.sees(by, rec) {
+		return api.Answer{}, ErrUnknown
+	}
+	if rec.Undo != api.UndoYes || rec.Back == nil {
+		return denied(notUndoable), nil
+	}
+	req := *rec.Back
+	req.Reason = rec.Reason
+	return e.submit(ctx, by, req, rec.ID, hold, true)
+}
+
+// Retry asks for something again that failed or was refused.
+func (e *Engine) Retry(ctx context.Context, by Caller, event string, hold time.Duration) (api.Answer, error) {
+	rec, ok := e.journal.Get(event)
+	if !ok || !e.sees(by, rec) || rec.Request == nil {
+		return api.Answer{}, ErrUnknown
+	}
+	if rec.State != api.StateFailed && rec.State != api.StateRefused {
+		return denied(notRepeatable), nil
+	}
+	if rec.Undoes != "" {
+		return e.Undo(ctx, by, rec.Undoes, hold)
+	}
+	if rec.Request.Tool == "hale" {
+		by.Actor = actorInside
+	}
+	req := *rec.Request
+	req.Reason = rec.Reason
+	return e.submit(ctx, by, req, "", hold, true)
+}
+
+// SetMode changes how much may be done without asking.
+func (e *Engine) SetMode(ctx context.Context, by Caller, mode string, hold time.Duration) (api.Answer, error) {
+	by.Actor = actorInside
+	return e.submit(ctx, by, api.Request{Tool: "hale", Action: "mode", Args: map[string]string{"mode": mode}}, "", hold, true)
+}
+
+// Mode returns the mode in force.
+func (e *Engine) Mode() policy.Mode { return e.policy.Mode() }
+
+// applyMode is called by the action that changes the mode.
+func (e *Engine) applyMode(m policy.Mode) error {
+	err := e.policy.SetMode(m)
+	e.out.ModeChanged(e.policy.Mode())
+	if m == policy.Locked {
+		e.stopAll(errLocked)
+	}
+	return err
+}
+
+// Lockdown is the emergency brake: the strictest mode at once, whatever runs is
+// stopped, whatever waits is refused.
+func (e *Engine) Lockdown(ctx context.Context, by Caller) error {
+	// Not only through the action: a full disk or a full queue must not matter.
+	if err := e.policy.SetMode(policy.Locked); err != nil {
+		e.log.Error("the mode is locked but could not be saved", "error", err)
+	}
+	e.stopAll(errLocked)
+	e.out.ModeChanged(policy.Locked)
+	rec := journal.Record{Event: api.Event{ID: id.New(), Time: e.world.Now().UnixMilli(), Actor: api.ActorUser, UID: by.UID, Tool: "hale", Action: "mode",
+		Title: text.New("Yardımcı kilitlendi", "The assistant is locked"), Detail: text.New("Süren işler durduruldu.", "What was running was stopped."),
+		State: api.StateDone, Undo: api.UndoNo}}
+	e.record(rec)
+	return ctx.Err()
+}
+
+// stopAll stops everything that changes the computer or waits to do so.
+func (e *Engine) stopAll(cause error) {
+	e.mu.Lock()
+	var open []*job
+	for _, j := range e.jobs {
+		if !j.settled() && (j.def.Tool != "hale" || j.waiting != nil) {
+			open = append(open, j)
+		}
+	}
+	e.mu.Unlock()
+	for _, j := range open {
+		e.halt(j, cause)
+	}
+}
+
+// halt withdraws the question of a job, or stops it when there is none.
+func (e *Engine) halt(j *job, cause error) {
+	if !e.withdraw(j, cause) {
+		j.stop(cause)
+	}
+}
+
+// Cancel withdraws a question or stops what is running.
+func (e *Engine) Cancel(by Caller, id string) error {
+	e.mu.Lock()
+	j := e.find(id)
+	e.mu.Unlock()
+	if j == nil || (j.by.UID != by.UID && by.UID != 0) {
+		return ErrUnknown
+	}
+	e.halt(j, errCancelled)
+	return nil
+}
+
+// find returns the unsettled job with an id. The caller holds the lock.
+func (e *Engine) find(id string) *job {
+	for _, j := range e.jobs {
+		if j.id == id && !j.settled() {
+			return j
+		}
+	}
+	return nil
+}
+
+// sees reports whether a person may know about an event: their own ones and what
+// the computer did by itself.
+func (e *Engine) sees(by Caller, r journal.Record) bool {
+	return by.UID == 0 || r.UID == by.UID || r.UID == 0
+}
+
+// Events lists what happened, newest first.
+func (e *Engine) Events(by Caller, limit int, before int64) []api.Event {
+	records := e.journal.List(min(limit, 500), before, func(r journal.Record) bool { return e.sees(by, r) })
+	events := make([]api.Event, len(records))
+	for i, r := range records {
+		events[i] = r.Event
+	}
+	return events
+}
+
+// Pending lists what waits for the person, newest first.
+func (e *Engine) Pending(by Caller) []api.Pending {
+	return slices.DeleteFunc(e.allPending(), func(p api.Pending) bool { return by.UID != 0 && p.UID != by.UID })
+}
+
+func (e *Engine) allPending() []api.Pending {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	items := []api.Pending{}
+	for _, j := range e.jobs {
+		if j.waiting != nil {
+			items = append(items, *j.waiting)
+		}
+	}
+	slices.SortFunc(items, func(a, b api.Pending) int { return int(b.Created - a.Created) })
+	return items
+}
+
+// Busy reports whether the service is still needed: something runs, waits, or has
+// a result that somebody may come back for.
+func (e *Engine) Busy() bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.tidy()
+	return len(e.jobs) > 0
+}
+
+// Close stops everything and waits until it is written down.
+func (e *Engine) Close() {
+	e.stopAll(errClosing)
+	e.pending.Wait()
+}
+
+// record writes an event down and tells the desktop.
+func (e *Engine) record(rec journal.Record) {
+	if err := e.journal.Put(rec); err != nil {
+		e.log.Error("cannot write the journal", "event", rec.ID, "error", err)
+	}
+	e.changed()
+}
+
+// changed announces new events, at most ten times a second.
+func (e *Engine) changed() {
+	e.tell.Lock()
+	defer e.tell.Unlock()
+	if e.telling {
+		return
+	}
+	e.telling = true
+	time.AfterFunc(100*time.Millisecond, func() {
+		e.tell.Lock()
+		e.telling = false
+		e.tell.Unlock()
+		e.out.EventsChanged()
+	})
+}

@@ -157,7 +157,7 @@ func serviceChange(verb string) func(context.Context, *World, Call) (*Plan, erro
 		if err != nil {
 			return nil, err
 		}
-		plan := &Plan{Titles: serviceTitles[verb].of(words.Service(u.ID)), Undo: undoYes}
+		plan := &Plan{Titles: serviceTitles[verb].of(words.Service(u.ID)), Undo: undoYes, Own: own}
 		if verb == "restart" {
 			plan.Undo = undoNil
 		}
@@ -209,9 +209,6 @@ func serviceChange(verb string) func(context.Context, *World, Call) (*Plan, erro
 		// Whoever may start any instance of a template chooses what it works on.
 		if u.Template && !u.Running() && (verb == "start" || verb == "enable") {
 			plan.Tier = policy.Critical
-		}
-		if own && plan.Tier == "" {
-			plan.Tier = policy.Session
 		}
 		plan.Do = func(ctx context.Context, _ func(text.T)) (Result, error) {
 			return changeService(ctx, w, c, u, own, verb)
