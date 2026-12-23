@@ -90,7 +90,9 @@ var (
 	tired         = text.New("Üst üste çok fazla izin istendi, bir süre yeni istek sorulmayacak.", "Too many approvals were asked for in a row. No more will be asked for a while.")
 )
 
-func denied(why text.T) api.Answer { return api.Answer{Status: api.StatusDenied, Reason: why.EN} }
+func denied(why text.T) api.Answer {
+	return api.Answer{Status: api.StatusDenied, Reason: why.EN, Text: why}
+}
 
 func ringOf(t policy.Tier) int {
 	switch t {
@@ -310,7 +312,7 @@ func (e *Engine) end(j *job, o outcome, onlyWaiting bool) bool {
 		j.expiry.Stop()
 	}
 	status := map[string]string{api.StateDone: api.StatusOK, api.StateFailed: api.StatusFailed, api.StateRefused: api.StatusDenied}[o.state]
-	j.answer = api.Answer{Status: status, Ring: j.ring, Output: clip(o.output), Reason: o.reason}
+	j.answer = api.Answer{Status: status, Ring: j.ring, Output: clip(o.output), Reason: o.reason, Text: o.detail}
 	if status == api.StatusDenied && o.reason == "" {
 		j.answer.Reason = o.detail.EN
 	}

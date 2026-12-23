@@ -45,6 +45,8 @@ type Answer struct {
 	Reason        string `json:"reason"`
 	SnapshotID    string `json:"snapshot_id"`
 	UndoAvailable bool   `json:"undo_available"`
+	// Text says the same as Reason, for people.
+	Text text.T `json:"text,omitzero"`
 }
 
 // State values of an Event.

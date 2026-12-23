@@ -1,0 +1,227 @@
+package cli
+
+import (
+	"bufio"
+	"context"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/Hale-Linux/core/internal/api"
+	"github.com/Hale-Linux/core/internal/text"
+)
+
+// see follows what an answer began until it is over.
+func (a *App) see(ctx context.Context, s System, answer api.Answer) error {
+	if answer.SnapshotID == "" {
+		// There was nothing to do, or it was refused at once.
+		what := answer.Text
+		if answer.Status != api.StatusOK {
+			if what.Empty() {
+				what = text.New("Olmadı.", "It did not work.")
+			}
+			return &problem{what, bad}
+		}
+		if what.Empty() {
+			what = text.New("Zaten öyle, değişen bir şey yok.", "It is already so, nothing has changed.")
+		}
+		fmt.Fprintln(a.Out, what.In(a.Lang))
+		return nil
+	}
+	var last api.Event
+	e, err := s.Follow(ctx, answer.SnapshotID, func(e api.Event) {
+		line := e.Title.In(a.Lang)
+		if d := e.Detail.In(a.Lang); d != "" {
+			line += ". " + d
+		}
+		if e.State == api.StateWaiting {
+			line += " " + howToApprove.In(a.Lang)
+		}
+		if e.State != last.State || e.Detail != last.Detail {
+			fmt.Fprintln(a.Out, ring(e.State)+" "+line)
+		}
+		last = e
+	})
+	if ctx.Err() != nil {
+		// Whoever presses Ctrl+C does not want it any more.
+		late, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		if err := s.Cancel(late, answer.SnapshotID); err == nil {
+			fmt.Fprintln(a.Err, "\n"+a.in("Vazgeçildi.", "Called off."))
+		}
+		return ctx.Err()
+	}
+	if err != nil {
+		return err
+	}
+	if e.State != api.StateDone {
+		return &problem{code: bad}
+	}
+	return nil
+}
+
+// confirm asks before something happens. Without a terminal the answer is yes:
+// whoever writes a script has thought about it.
+func (a *App) confirm(question text.T) bool {
+	if !a.Talks {
+		return true
+	}
+	fmt.Fprint(a.Out, question.In(a.Lang)+a.in(" [E/h] ", " [Y/n] "))
+	line, err := bufio.NewReader(a.In).ReadString('\n')
+	if err != nil {
+		return false
+	}
+	return slices.Contains([]string{"", "e", "evet", "y", "yes"}, strings.ToLower(strings.TrimSpace(line)))
+}
+
+func (a *App) undo(ctx context.Context, args []string) error {
+	events, err := a.events(ctx, 100)
+	if err != nil {
+		return err
+	}
+	var e *api.Event
+	switch len(args) {
+	case 0:
+		if i := slices.IndexFunc(events, func(e api.Event) bool { return e.Undo == api.UndoYes }); i >= 0 {
+			e = &events[i]
+		} else {
+			return say("Geri alınabilecek bir iş yok.", "There is nothing that can be taken back.")
+		}
+	case 1:
+		n, err := strconv.Atoi(args[0])
+		if i := slices.IndexFunc(events, func(e api.Event) bool { return strings.EqualFold(e.ID, args[0]) }); i >= 0 {
+			e = &events[i]
+		} else if err == nil && n >= 1 && n <= len(events) {
+			e = &events[n-1]
+		} else {
+			return misused("Böyle bir iş yok. Numaraları hale flow gösterir.", "There is no such entry. hale flow shows the numbers.")
+		}
+	default:
+		return misused("Bir seferde bir iş geri alınır.", "One thing at a time.")
+	}
+	if e.Undo != api.UndoYes {
+		return say("Bu geri alınamaz: "+e.Title.TR, "This cannot be taken back: "+e.Title.EN)
+	}
+	if !a.confirm(text.New("%s, %s. Geri alınsın mı?", "%s, %s. Take it back?").WithT(e.Title, text.Same(a.when(e.Time)))) {
+		return &problem{code: bad}
+	}
+	system, err := a.System()
+	if err != nil {
+		return err
+	}
+	answer, err := system.Undo(ctx, e.ID)
+	if session, sErr := a.Session(); err != nil && sErr == nil { // something of the assistant's own
+		answer, err = session.Undo(ctx, e.ID)
+	}
+	if err != nil {
+		return err
+	}
+	return a.see(ctx, system, answer)
+}
+
+func (a *App) mode(ctx context.Context, args []string) error {
+	s, err := a.System()
+	if err != nil {
+		return err
+	}
+	if len(args) == 0 {
+		mode, err := s.Mode(ctx)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(a.Out, "%s: %s\n", a.bold(mode), modeWords[mode].In(a.Lang))
+		return nil
+	}
+	names := map[string]string{"kilitli": "locked", "onayla": "hybrid", "serbest": "autonomous", "lock": "locked"}
+	want := strings.ToLower(args[0])
+	if other, ok := names[want]; ok {
+		want = other
+	}
+	if _, ok := modeWords[want]; !ok || len(args) > 1 {
+		return misused("Seçenekler: locked, hybrid, autonomous", "Choices: locked, hybrid, autonomous")
+	}
+	answer, err := s.SetMode(ctx, want)
+	if err != nil {
+		return err
+	}
+	return a.see(ctx, s, answer)
+}
+
+func (a *App) lock(ctx context.Context, args []string) error {
+	if len(args) > 0 {
+		return misused("hale lock ek bir şey almaz.", "hale lock takes nothing else.")
+	}
+	s, err := a.System()
+	if err != nil {
+		return err
+	}
+	if err := s.Lockdown(ctx); err != nil {
+		return err
+	}
+	fmt.Fprintln(a.Out, a.in("Yardımcı kilitlendi, süren işler durduruldu. Açmak için: hale mode hybrid", "The assistant is locked and what was running was stopped. To unlock: hale mode hybrid"))
+	return nil
+}
+
+func (a *App) request(ctx context.Context, args []string, action, reason string) error {
+	if len(args) > 0 {
+		return misused("Bu komut ek bir şey almaz.", "This command takes nothing else.")
+	}
+	s, err := a.System()
+	if err != nil {
+		return err
+	}
+	answer, err := s.Execute(ctx, api.Request{Tool: "sys_package_env", Action: action, Reason: reason})
+	if err != nil {
+		return err
+	}
+	return a.see(ctx, s, answer)
+}
+
+func (a *App) update(ctx context.Context, args []string) error {
+	return a.request(ctx, args, "bootc_upgrade", "hale update")
+}
+
+func (a *App) rollback(ctx context.Context, args []string) error {
+	return a.request(ctx, args, "bootc_rollback", "hale rollback")
+}
+
+func (a *App) ask(ctx context.Context, args []string) error {
+	question := strings.TrimSpace(strings.Join(args, " "))
+	if question == "" {
+		return misused("Ne soracağını yaz: hale ask pili ne bitiriyor", "Say what you want to know: hale ask what drains the battery")
+	}
+	s, err := a.Session()
+	if err != nil {
+		return a.reachable(err)
+	}
+	streamed := &strings.Builder{}
+	err = s.Ask(ctx, question, func(kind, piece string) {
+		switch kind {
+		case "step":
+			fmt.Fprintln(a.Err, a.dim("· "+piece))
+		case "text":
+			if piece == "" { // what came so far was only said on the way
+				if streamed.Len() > 0 && a.Terminal {
+					fmt.Fprint(a.Out, "\n\n")
+				}
+				streamed.Reset()
+				return
+			}
+			streamed.WriteString(piece)
+			if a.Terminal {
+				fmt.Fprint(a.Out, piece)
+			}
+		case "done":
+			if !a.Terminal || strings.TrimSpace(streamed.String()) != strings.TrimSpace(piece) {
+				if a.Terminal && streamed.Len() > 0 {
+					fmt.Fprint(a.Out, "\n\n")
+				}
+				fmt.Fprint(a.Out, strings.TrimSpace(piece))
+			}
+			fmt.Fprintln(a.Out)
+		}
+	})
+	return a.reachable(err)
+}
