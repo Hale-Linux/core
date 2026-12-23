@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/Hale-Linux/core/internal/id"
@@ -98,11 +99,32 @@ func app(s string) (string, error) {
 	return s, nil
 }
 
+// named checks the name of a thing: letters and digits first, later also what is
+// in extra. A regular expression would need megabytes for the letters of all
+// languages, for as long as the service runs.
+func named(longest int, letter func(rune) bool, extra, what string) func(string) (string, error) {
+	return func(s string) (string, error) {
+		bad := !utf8.ValidString(s) || utf8.RuneCountInString(s) > longest || s == ""
+		for i, r := range s {
+			bad = bad || !letter(r) && (i == 0 || !strings.ContainsRune(extra, r))
+		}
+		if bad {
+			return "", errors.New("not a valid " + what)
+		}
+		return s, nil
+	}
+}
+
+func ascii(r rune) bool { return r < utf8.RuneSelf && anyLetter(r) }
+
+func anyLetter(r rune) bool { return unicode.IsLetter(r) || unicode.IsNumber(r) }
+
 var (
-	boxName    = matches(regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$`), "name")
-	outputName = matches(regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$`), "display name, such as DP-1")
-	schemeName = matches(regexp.MustCompile(`^[\p{L}\p{N}][\p{L}\p{N} ._()+-]{0,63}$`), "theme name")
-	nodeName   = matches(regexp.MustCompile(`^[\p{L}\p{N}][\p{L}\p{N} ._:()/+-]{0,127}$`), "sound device")
+	boxName    = named(63, ascii, "_.-", "name")
+	zoneName   = named(32, ascii, "_-", "zone")
+	outputName = named(32, ascii, "_-", "display name, such as DP-1")
+	schemeName = named(64, anyLetter, " ._()+-", "theme name")
+	nodeName   = named(128, anyLetter, " ._:()/+-", "sound device")
 	modeName   = regexp.MustCompile(`^([1-9]\d{2,4})\s*[xX×]\s*([1-9]\d{2,4})(?:\s*@\s*(\d{2,3}(?:\.\d{1,3})?)\s*(?:[hH][zZ])?)?$`)
 )
 

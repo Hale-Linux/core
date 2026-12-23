@@ -23,7 +23,7 @@ const toolNetwork = "sys_network_security"
 
 var (
 	portArg = Arg{Name: "port", Required: true, Check: port}
-	zoneArg = Arg{Name: "zone", Required: true, Check: matches(regexp.MustCompile(`^[A-Za-z0-9_-]{1,32}$`), "zone")}
+	zoneArg = Arg{Name: "zone", Required: true, Check: zoneName}
 )
 
 var network = []*Def{
