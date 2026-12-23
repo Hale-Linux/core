@@ -70,9 +70,8 @@ func TestAskApproveUndo(t *testing.T) {
 	}
 
 	// Taking it back is a change of the system like any other.
-	a, err := b.Undo(t.Context(), person, p.ID, b.Times.Hold)
-	if err != nil || a.Status != api.StatusPending {
-		t.Fatalf("got %+v, %v", a, err)
+	if a = b.undo(person, p.ID); a.Status != api.StatusPending {
+		t.Fatalf("got %+v", a)
 	}
 	eventually(t, "what a person asks for opens the approval screen", func() bool { return b.shown() > 0 })
 	back := b.Pending(person)[0]
@@ -84,8 +83,8 @@ func TestAskApproveUndo(t *testing.T) {
 	if e := b.event(back.ID); e.State != api.StateDone || e.Title.TR != "Bluetooth başlatıldı" || e.Undo != api.UndoNo || e.Actor != api.ActorUser {
 		t.Errorf("got %+v", e)
 	}
-	if a, err := b.Undo(t.Context(), person, p.ID, b.Times.Hold); err != nil || a.Status != api.StatusDenied {
-		t.Errorf("undone twice: %+v, %v", a, err)
+	if a := b.undo(person, p.ID); a.Status != api.StatusDenied {
+		t.Errorf("undone twice: %+v", a)
 	}
 	same(t, b.done(), []string{"stop bluetooth.service", "start bluetooth.service"})
 }
@@ -110,8 +109,8 @@ func TestRefusal(t *testing.T) {
 		t.Errorf("%d events, the repetition is not worth one", n)
 	}
 	// The person may change their mind.
-	if a, err := b.Retry(t.Context(), person, p.ID, b.Times.Hold); err != nil || a.Status != api.StatusPending {
-		t.Errorf("got %+v, %v", a, err)
+	if a := b.retry(person, p.ID); a.Status != api.StatusPending {
+		t.Errorf("got %+v", a)
 	}
 	same(t, b.done(), nil)
 }
@@ -120,7 +119,7 @@ func TestNobodyAnswers(t *testing.T) {
 	b := newBench(t)
 	b.Times.Expire = 150 * time.Millisecond
 	p := b.wants(memo, restart)
-	eventually(t, "the question goes away", func() bool { return len(b.Pending(memo)) == 0 })
+	eventually(t, "the question goes away", func() bool { return len(b.Pending(memo)) == 0 && b.event(p.ID).State != api.StateWaiting })
 	if e := b.event(p.ID); e.State != api.StateRefused || e.Detail.TR != "Yanıt gelmedi, hiçbir şey değişmedi." {
 		t.Errorf("got %+v", e)
 	}
@@ -137,9 +136,8 @@ func TestModes(t *testing.T) {
 		t.Errorf("a protected service needs the password: %+v", p)
 	}
 	// Down at once, by anyone who sits here.
-	a, err := b.SetMode(t.Context(), memo, "locked", b.Times.Hold)
-	if err != nil || a.Status != api.StatusOK || b.Mode() != policy.Locked {
-		t.Fatalf("got %+v, %v", a, err)
+	if a := b.mode(memo, "locked"); a.Status != api.StatusOK || b.Mode() != policy.Locked {
+		t.Fatalf("got %+v", a)
 	}
 	if len(b.Pending(memo)) != 0 {
 		t.Error("locking must withdraw what waits")
@@ -154,9 +152,9 @@ func TestModes(t *testing.T) {
 		t.Errorf("looking is always allowed: %+v", a)
 	}
 	// Up only with the password.
-	a, err = b.SetMode(t.Context(), memo, "autonomous", b.Times.Hold)
-	if err != nil || a.Status != api.StatusPending || b.Mode() != policy.Locked {
-		t.Fatalf("got %+v, %v", a, err)
+	a := b.mode(memo, "autonomous")
+	if a.Status != api.StatusPending || b.Mode() != policy.Locked {
+		t.Fatalf("got %+v", a)
 	}
 	var up api.Pending
 	for _, p := range b.Pending(memo) {

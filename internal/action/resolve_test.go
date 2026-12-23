@@ -184,6 +184,7 @@ func TestBadRequests(t *testing.T) {
 		{"sys_btrfs_snapshot", "delete", args{"snapshot_id": pointID}},
 		{"sys_btrfs_snapshot", "create", args{"label": "a\nb"}},
 		{"sys_kde_control", "display_set", args{"output": "DP-1.disable", "scale": "1"}},
+		{"sys_kde_control", "display_set", args{"output": "DP-1"}},
 		{"sys_kde_control", "display_set", args{"mode": "0x0"}},
 		{"sys_kde_control", "display_set", args{"scale": "NaN"}},
 		{"sys_kde_control", "display_set", args{"scale": "0.01"}},

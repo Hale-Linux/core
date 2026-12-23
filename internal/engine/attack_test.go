@@ -172,7 +172,7 @@ func TestChildCannotChangeTheSystem(t *testing.T) {
 			t.Errorf("%s: %+v", r.Action, a)
 		}
 	}
-	if a, _ := b.SetMode(t.Context(), kid, "autonomous", b.Times.Hold); a.Status != api.StatusDenied {
+	if a := b.mode(kid, "autonomous"); a.Status != api.StatusDenied {
 		t.Errorf("got %+v", a)
 	}
 	if a := b.send(kid, power); a.Status != api.StatusOK {

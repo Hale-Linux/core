@@ -110,9 +110,6 @@ func describeScreens(all []screen) string {
 }
 
 func displaySet(ctx context.Context, w *World, c Call) (*Plan, error) {
-	if c.Args["mode"]+c.Args["scale"]+c.Args["hdr"]+c.Args["vrr"] == "" {
-		return nil, bad("display_set needs at least one of mode, scale, hdr and vrr")
-	}
 	all, err := screens(ctx, w, c.UID)
 	if err != nil {
 		return nil, err

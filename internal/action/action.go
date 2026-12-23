@@ -23,6 +23,8 @@ type Def struct {
 	Name string
 	Tier policy.Tier // the usual tier; a plan can only make it stricter
 	Args []Arg
+	// Need lists arguments of which at least one must be given.
+	Need []string
 	// Internal actions are never accepted from outside. They take back others.
 	Internal bool
 	// Admin actions change things for everybody on this computer, so that only
@@ -174,6 +176,9 @@ func Resolve(req api.Request, inside bool) (*Def, map[string]string, error) {
 			return nil, nil, bad("%s: %v", a.Name, err)
 		}
 		args[a.Name] = checked
+	}
+	if len(d.Need) > 0 && !slices.ContainsFunc(d.Need, func(name string) bool { return args[name] != "" }) {
+		return nil, nil, bad("%s needs at least one of %s", d.Name, strings.Join(d.Need, ", "))
 	}
 	known := knownArgs(d.Tool)
 	for name := range given {

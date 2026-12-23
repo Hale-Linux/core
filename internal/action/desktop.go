@@ -15,7 +15,7 @@ const toolDesktop = "sys_kde_control"
 // Screen, sound, power, look and windows. All of it happens in the session of
 // the person who asked, with that person's rights.
 var desktop = []*Def{
-	{Tool: toolDesktop, Name: "display_set", Tier: policy.Session, Lane: "display", Plan: displaySet, Args: []Arg{
+	{Tool: toolDesktop, Name: "display_set", Tier: policy.Session, Lane: "display", Plan: displaySet, Need: []string{"mode", "scale", "hdr", "vrr"}, Args: []Arg{
 		{Name: "output", Check: outputName}, {Name: "mode", Check: displayMode}, {Name: "scale", Check: scale}, {Name: "hdr", Check: yesNo}, {Name: "vrr", Check: vrr}}},
 	{Tool: toolDesktop, Name: "audio_route", Tier: policy.Session, Lane: "sound", Args: []Arg{{Name: "node_id", Check: nodeName}}, Plan: soundRoute},
 	{Tool: toolDesktop, Name: "power_profile", Tier: policy.Session, Lane: "power", Args: []Arg{{Name: "profile", Required: true, Check: oneOf("power-saver", "balanced", "performance")}}, Plan: powerProfile},
