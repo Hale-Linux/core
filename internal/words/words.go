@@ -85,7 +85,7 @@ var system = map[string]Phrase{
 
 	"sys_gpu_model_orchestrator/gpu_telemetry": p("Ekran kartına bakıyor", "Ekran kartına baktı", "Checking the graphics card", "Checked the graphics card"),
 
-	"sys_network_security/audit":             p("Açık kapılara bakıyor", "Açık kapılara baktı", "Checking open ports", "Checked open ports"),
+	"sys_network_security/audit":             p("Açık portlara bakıyor", "Açık portlara baktı", "Checking open ports", "Checked open ports"),
 	"sys_network_security/firewall_add_port": p("Güvenlik duvarını ayarlıyor", "Güvenlik duvarını ayarladı", "Changing the firewall", "Changed the firewall"),
 	"sys_network_security/sandbox_run":       p("Kapalı alanda deniyor", "Kapalı alanda denedi", "Trying it in a sandbox", "Tried it in a sandbox"),
 }

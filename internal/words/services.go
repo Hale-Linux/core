@@ -59,10 +59,7 @@ var services = map[string]text.T{
 // Service names a systemd unit for people. A unit without a name of its own is
 // shown by what the unit calls itself, without the suffix.
 func Service(unit string) text.T {
-	base := unit
-	if i := strings.LastIndexByte(unit, '.'); i > 0 {
-		base = unit[:i]
-	}
+	base := baseName(unit)
 	if name, ok := services[base]; ok {
 		return name
 	}
@@ -76,10 +73,14 @@ func Service(unit string) text.T {
 
 // HasName reports whether a unit has a name of its own in the table.
 func HasName(unit string) bool {
-	base := unit
-	if i := strings.LastIndexByte(unit, '.'); i > 0 {
-		base = unit[:i]
-	}
-	_, ok := services[base]
+	_, ok := services[baseName(unit)]
 	return ok
+}
+
+// baseName is a unit without its suffix.
+func baseName(unit string) string {
+	if i := strings.LastIndexByte(unit, '.'); i > 0 {
+		return unit[:i]
+	}
+	return unit
 }
