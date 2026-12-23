@@ -1,0 +1,51 @@
+<interface name="org.halelinux.Session1">
+  <!-- What the ring shows. Word and Detail are ready to show, in the language of the session. -->
+  <property name="State" type="s" access="read"/>
+  <property name="Word" type="s" access="read"/>
+  <property name="Detail" type="s" access="read"/>
+  <property name="Step" type="i" access="read"/>
+  <property name="Steps" type="i" access="read"/>
+  <property name="Since" type="x" access="read"/>
+  <property name="Ready" type="b" access="read"/>
+  <property name="Configured" type="b" access="read"/>
+  <property name="Pending" type="i" access="read"/>
+  <property name="Mood" type="s" access="read"/>
+  <property name="MoodChoice" type="s" access="read"/>
+  <method name="Ask">
+    <arg name="text" direction="in" type="s"/>
+    <arg name="id" direction="out" type="s"/>
+  </method>
+  <method name="Cancel">
+    <arg name="id" direction="in" type="s"/>
+  </method>
+  <method name="Current">
+    <arg name="request" direction="out" type="s"/>
+  </method>
+  <method name="Flow">
+    <arg name="limit" direction="in" type="i"/>
+    <arg name="before" direction="in" type="x"/>
+    <arg name="events" direction="out" type="s"/>
+  </method>
+  <method name="Undo">
+    <arg name="event" direction="in" type="s"/>
+    <arg name="answer" direction="out" type="s"/>
+  </method>
+  <method name="Retry">
+    <arg name="event" direction="in" type="s"/>
+  </method>
+  <method name="Decide">
+    <arg name="id" direction="in" type="s"/>
+    <arg name="allow" direction="in" type="b"/>
+  </method>
+  <method name="OpenApproval"/>
+  <method name="OpenAssistant"/>
+  <method name="SetMood">
+    <arg name="mood" direction="in" type="s"/>
+  </method>
+  <signal name="Answer">
+    <arg name="id" type="s"/>
+    <arg name="kind" type="s"/>
+    <arg name="text" type="s"/>
+  </signal>
+  <signal name="FlowChanged"/>
+</interface>

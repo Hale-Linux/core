@@ -1,0 +1,20 @@
+{
+  "mood": "night",
+  "start": "printer",
+  "on_ask": "printer",
+  "flow": [
+    {"id": "01KDX000000000000000000003", "ago": "1m", "title": {"tr": "Yazıcı eklenemedi", "en": "The printer could not be added"},
+     "detail": {"tr": "Ağda görünmüyor, hiçbir şey değişmedi.", "en": "It is not on the network. Nothing was changed."}, "state": "failed"}
+  ],
+  "scenes": {
+    "printer": [
+      {"wait": 300, "state": "working", "detail": {"tr": "Düşünüyor", "en": "Thinking"},
+       "ask": {"tr": "yazıcıyı ekler misin", "en": "add my printer"}},
+      {"wait": 900, "mark": "working", "step": {"name": {"tr": "Yazıcı arıyor", "en": "Looking for the printer"}}},
+      {"wait": 2600, "step": {"name": {"tr": "Yazıcı aradı", "en": "Looked for the printer"}, "state": "failed",
+       "found": {"tr": "Ağda yazıcı görünmüyor.", "en": "There is no printer on the network."}}},
+      {"wait": 500, "mark": "failed", "error": {"tr": "Yazıcı eklenemedi, ağda görünmüyor. Açık olduğuna ve aynı ağa bağlandığına bak, sonra yeniden dene.",
+       "en": "The printer was not added because it is not on the network. Check that it is on and on the same network, then try again."}}
+    ]
+  }
+}

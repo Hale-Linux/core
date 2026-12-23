@@ -116,25 +116,40 @@ It is the only thing the desktop talks to.
 
 Properties, with change signals: `State` s (`idle | working | waiting | failed | off`), `Word` s and
 `Detail` s (ready to show, in the session's language), `Step` i, `Steps` i (0: unknown), `Since` x (ms),
-`Ready` b (the assistant answers), `Configured` b (it has a model), `Pending` i, `Mood` s (`night | day`).
+`Ready` b (the assistant answers), `Configured` b (it has a model), `Pending` i, `Mood` s (`night | day`),
+`MoodChoice` s (`auto | night | day`, what the person chose).
+
+Properties that change together arrive in one `PropertiesChanged` signal. An assistant that is installed
+and set up but not running is `idle` with `Ready` false: `Ask` starts it. `off` means that it cannot be
+used, `Detail` says why.
 
 Methods:
 
 * `Ask(s text) → s id`, `Cancel(s id)`, `Current() → s` (JSON of the running or last request)
-* `Flow(i limit, x before) → s` (JSON array of the events of 3.3, the assistant's own work merged in)
-* `Undo(s event) → s`, `Retry(s event)`
+* `Flow(i limit, x before) → s` (JSON array of the events of 3.3, the assistant's own work merged in,
+  newest first; `before` 0 starts at the newest)
+* `Undo(s event) → s` (the answer of 3.1 as JSON), `Retry(s event)`
 * `OpenApproval()`, `OpenAssistant()`, `SetMood(s auto | night | day)`
+* `Decide(s id, b allow)` answers a question the assistant asks inside the session, such as running a
+  command as the person. It cannot approve what the approval screen has to approve; for those `false`
+  withdraws the request and `true` opens the approval screen.
 
-Signals: `Answer(s id, s kind, s text)` with kind `text | thinking | step | done | error`,
-`FlowChanged()`.
+Signals: `Answer(s id, s kind, s text)`, `FlowChanged()`. Kinds: `text` is the next piece of the answer,
+to be appended (an empty piece clears the pieces so far: they were said on the way), `thinking` the next
+piece of a thought, `step` a step that began or ended, in words (`Current()` has the list), `done` the
+end, with the whole answer, `error` the end, with a sentence that says what did not happen.
 
 `Current()`:
 
 ```json
-{"id": "…", "ask": "wifi sürekli kopuyor, bak bakalım", "state": "working", "answer": "…",
+{"id": "…", "ask": "wifi sürekli kopuyor, bak bakalım",
+ "state": "working | waiting | done | failed | cancelled", "answer": "…",
  "steps": [{"name": "Kayıtları okudu", "found": "7 kez kopmuş", "state": "done | working | failed"}],
- "pending": {"id": "…", "title": "…", "text": "…"}}
+ "pending": {"id": "…", "title": "…", "text": "…"} | null}
 ```
+
+`hale-session --demo FILE` plays a scenario from `/usr/share/hale/demo/` without assistant and `haled`;
+`--at MARK` jumps to one moment and stays there, `--lang tr|en` and `--speed N` do what they say.
 
 ## 5. Installer
 

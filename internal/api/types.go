@@ -1,0 +1,150 @@
+// Package api has the shapes that travel between the parts of Hale. They are
+// described for people in CONTRACTS.md, sections 3 and 4.
+package api
+
+import "github.com/Hale-Linux/core/internal/text"
+
+// Where the parts meet.
+const (
+	SocketExecute = "/run/hale/sysd.sock"
+	SocketApprove = "/run/hale/approve.sock"
+
+	SystemName = "org.halelinux.System1"
+	SystemPath = "/org/halelinux/System1"
+
+	SessionName = "org.halelinux.Session1"
+	SessionPath = "/org/halelinux/Session1"
+)
+
+// Request asks haled for one typed action.
+type Request struct {
+	Tool         string            `json:"tool"`
+	Action       string            `json:"action"`
+	Args         map[string]string `json:"args,omitempty"`
+	TargetSubvol string            `json:"target_subvol,omitempty"`
+	// Approved is accepted and means nothing: only the approval screen approves.
+	Approved bool `json:"approved,omitempty"`
+	// Reason is what the person asked for, as the caller claims it.
+	Reason string `json:"reason,omitempty"`
+}
+
+// Status values of an Answer.
+const (
+	StatusOK      = "ok"
+	StatusFailed  = "failed"
+	StatusDenied  = "denied"
+	StatusPending = "pending_approval"
+	StatusRunning = "running"
+)
+
+// Answer is what haled says to a Request.
+type Answer struct {
+	Status        string `json:"status"`
+	Ring          int    `json:"ring"`
+	Output        string `json:"output"`
+	Reason        string `json:"reason"`
+	SnapshotID    string `json:"snapshot_id"`
+	UndoAvailable bool   `json:"undo_available"`
+}
+
+// State values of an Event.
+const (
+	StateRunning = "running"
+	StateWaiting = "waiting"
+	StateDone    = "done"
+	StateFailed  = "failed"
+	StateRefused = "refused"
+	StateUndone  = "undone"
+)
+
+// Undo values of an Event.
+const (
+	UndoYes  = "yes"
+	UndoNo   = "no"
+	UndoDone = "done"
+)
+
+// Actor values of an Event.
+const (
+	ActorMemo   = "memo"
+	ActorUser   = "user"
+	ActorSystem = "system"
+)
+
+// Event is one line of the flow: something that was done, tried or asked for.
+type Event struct {
+	ID     string `json:"id"`
+	Time   int64  `json:"time"` // milliseconds since 1970
+	Actor  string `json:"actor"`
+	UID    uint32 `json:"uid"`
+	Tool   string `json:"tool"`
+	Action string `json:"action"`
+	Title  text.T `json:"title"`
+	Detail text.T `json:"detail"`
+	State  string `json:"state"`
+	Undo   string `json:"undo"`
+	Reason string `json:"reason"`
+}
+
+// Row is one line of the approval screen.
+type Row struct {
+	Label text.T `json:"label"`
+	Text  text.T `json:"text"`
+	Code  string `json:"code,omitempty"`
+}
+
+// How a request has to be approved.
+const (
+	NeedsHold     = "hold"
+	NeedsPassword = "password"
+)
+
+// Pending is a request that waits for the person.
+type Pending struct {
+	ID      string      `json:"id"`
+	Hash    string      `json:"hash"`
+	Created int64       `json:"created"`
+	Expires int64       `json:"expires"`
+	UID     uint32      `json:"uid"`
+	Title   text.T      `json:"title"`
+	Rows    []Row       `json:"rows"`
+	Undo    PendingUndo `json:"undo"`
+	Needs   string      `json:"needs"`
+	Asked   Asked       `json:"asked"`
+}
+
+// PendingUndo tells whether and how a change can be taken back.
+type PendingUndo struct {
+	Possible bool   `json:"possible"`
+	Text     text.T `json:"text"`
+}
+
+// Asked tells who wants it and why.
+type Asked struct {
+	Who   string `json:"who"`
+	Quote string `json:"quote"`
+}
+
+// Step is one thing the assistant did on the way to an answer.
+type Step struct {
+	Name  string `json:"name"`
+	Found string `json:"found"`
+	State string `json:"state"` // working, done, failed
+}
+
+// Waiting is the one thing the person is asked about, in the session's language.
+type Waiting struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	Text  string `json:"text"`
+}
+
+// Current is the running or the last request of a session.
+type Current struct {
+	ID      string   `json:"id"`
+	Ask     string   `json:"ask"`
+	State   string   `json:"state"` // working, waiting, done, failed, cancelled
+	Answer  string   `json:"answer"`
+	Steps   []Step   `json:"steps"`
+	Pending *Waiting `json:"pending"`
+}

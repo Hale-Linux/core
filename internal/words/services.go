@@ -1,0 +1,85 @@
+package words
+
+import (
+	"strings"
+
+	"github.com/Hale-Linux/core/internal/text"
+)
+
+// services has names people use for what runs in the background.
+var services = map[string]text.T{
+	"bluetooth":             text.Same("Bluetooth"),
+	"NetworkManager":        text.New("Ağ bağlantısı", "Network connection"),
+	"ModemManager":          text.New("Mobil bağlantı", "Mobile connection"),
+	"wpa_supplicant":        text.Same("Wi-Fi"),
+	"iwd":                   text.Same("Wi-Fi"),
+	"cups":                  text.New("Yazdırma", "Printing"),
+	"cups-browsed":          text.New("Yazıcı bulma", "Printer discovery"),
+	"avahi-daemon":          text.New("Yerel aygıt bulma", "Local device discovery"),
+	"firewalld":             text.New("Güvenlik duvarı", "Firewall"),
+	"sshd":                  text.New("Uzaktan erişim (SSH)", "Remote access (SSH)"),
+	"pipewire":              text.New("Ses sistemi", "Sound system"),
+	"pipewire-pulse":        text.New("Ses sistemi", "Sound system"),
+	"wireplumber":           text.New("Ses sistemi", "Sound system"),
+	"power-profiles-daemon": text.New("Güç yönetimi", "Power management"),
+	"upower":                text.New("Pil takibi", "Battery monitor"),
+	"thermald":              text.New("Isı yönetimi", "Heat management"),
+	"fwupd":                 text.New("Aygıt yazılımı güncelleme", "Firmware updates"),
+	"systemd-resolved":      text.New("Ad çözümleme (DNS)", "Name lookup (DNS)"),
+	"systemd-timesyncd":     text.New("Saat eşitleme", "Clock sync"),
+	"chronyd":               text.New("Saat eşitleme", "Clock sync"),
+	"systemd-logind":        text.New("Oturum yönetimi", "Session management"),
+	"systemd-journald":      text.New("Sistem kayıtları", "System logs"),
+	"systemd-udevd":         text.New("Aygıt yönetimi", "Device management"),
+	"systemd-oomd":          text.New("Bellek koruması", "Memory protection"),
+	"dbus-broker":           text.New("Sistem haberleşmesi", "System messaging"),
+	"dbus":                  text.New("Sistem haberleşmesi", "System messaging"),
+	"polkit":                text.New("Yetki denetimi", "Permission checks"),
+	"greetd":                text.New("Giriş ekranı", "Login screen"),
+	"plasmalogin":           text.New("Giriş ekranı", "Login screen"),
+	"display-manager":       text.New("Giriş ekranı", "Login screen"),
+	"flatpak-system-helper": text.New("Uygulama kurucu", "App installer"),
+	"packagekit":            text.New("Yazılım yöneticisi", "Software manager"),
+	"docker":                text.Same("Docker"),
+	"podman":                text.Same("Podman"),
+	"tailscaled":            text.Same("Tailscale"),
+	"syncthing":             text.Same("Syncthing"),
+	"memo":                  text.Same("Memo"),
+	"haled":                 text.New("Hale sistem hizmeti", "Hale system service"),
+	"hale-approve":          text.New("Onay ekranı", "Approval screen"),
+	"hale-guard":            text.New("Hale koruması", "Hale protection"),
+	"hale-session":          text.New("Hale oturumu", "Hale session"),
+	"plasma-plasmashell":    text.New("Masaüstü", "Desktop"),
+	"plasma-kwin_wayland":   text.New("Pencere yöneticisi", "Window manager"),
+	"fprintd":               text.New("Parmak izi", "Fingerprint reader"),
+	"iio-sensor-proxy":      text.New("Ekran döndürme algılayıcısı", "Screen rotation sensor"),
+	"bolt":                  text.Same("Thunderbolt"),
+}
+
+// Service names a systemd unit for people. A unit without a name of its own is
+// shown by what the unit calls itself, without the suffix.
+func Service(unit string) text.T {
+	base := unit
+	if i := strings.LastIndexByte(unit, '.'); i > 0 {
+		base = unit[:i]
+	}
+	if name, ok := services[base]; ok {
+		return name
+	}
+	if tmpl, _, ok := strings.Cut(base, "@"); ok {
+		if name, ok := services[tmpl]; ok {
+			return name
+		}
+	}
+	return text.Same(text.Clean(base, 40))
+}
+
+// HasName reports whether a unit has a name of its own in the table.
+func HasName(unit string) bool {
+	base := unit
+	if i := strings.LastIndexByte(unit, '.'); i > 0 {
+		base = unit[:i]
+	}
+	_, ok := services[base]
+	return ok
+}
