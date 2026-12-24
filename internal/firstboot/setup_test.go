@@ -276,6 +276,18 @@ func TestWithoutAccount(t *testing.T) {
 	if err, _ := c.start(); err == nil || strings.Contains(strings.Join(c.commands, "\n"), "chpasswd") {
 		t.Errorf("%v, %q", err, c.commands)
 	}
+
+	// Nobody could log in, and with the plan gone nothing would ever repair it.
+	c = newPC(t, plan)
+	c.deaf = true
+	if err, _ := c.start(); err == nil || strings.Contains(err.Error()+c.log.String(), hash) || !strings.Contains(c.get(File), hash) {
+		t.Errorf("a password that did not arrive: %v, %q", err, c.commands)
+	}
+	c.deaf = false
+	c.boot()
+	if err, _ := c.start(); err != nil || !strings.Contains(c.shadow("deniz"), hash) || c.get(File) != "" {
+		t.Errorf("the next start does not repair it: %v", err)
+	}
 }
 
 func TestReplacesWhatCannotBeUsed(t *testing.T) {

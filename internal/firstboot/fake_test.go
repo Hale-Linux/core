@@ -36,6 +36,7 @@ type pc struct {
 	commands []string
 	name     string
 	inputs   map[string]string // what a program got on its standard input
+	deaf     bool              // chpasswd sees an empty input and is content
 	fail     map[string]error  // programs that do not work
 	setup    *Setup
 	n, cutAt int
@@ -168,6 +169,9 @@ func (c *pc) run(_ context.Context, cmd Command) (string, error) {
 	case "usermod":
 		c.put("etc/group", strings.Replace(c.get("etc/group"), "wheel:x:10:", "wheel:x:10:"+last, 1))
 	case "chpasswd":
+		if c.deaf {
+			return "", nil
+		}
 		user, secret, _ := strings.Cut(strings.TrimSpace(cmd.Input), ":")
 		var lines []string
 		for l := range strings.Lines(c.get("etc/shadow")) {

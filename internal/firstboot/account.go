@@ -219,18 +219,25 @@ func (s *Setup) home(ctx context.Context, a *Account) error {
 // password hands the hash to the account and takes it out of the file.
 func (s *Setup) password(ctx context.Context) error {
 	u := &s.plan.User
-	if u.PasswordHash == "" {
-		// It was taken out before the power went out: then the account has it.
-		has := false
+	has := func(good func(hash string) bool) error {
+		found := false
 		err := s.fields("etc/shadow", func(f []string) {
-			has = has || len(f) > 1 && f[0] == u.Name && strings.HasPrefix(f[1], "$")
+			found = found || len(f) > 1 && f[0] == u.Name && good(f[1])
 		})
-		if err == nil && !has {
+		if err == nil && !found {
 			err = errors.New("the account has no password")
 		}
 		return err
 	}
+	if u.PasswordHash == "" {
+		// It was taken out before the power went out: then the account has it.
+		return has(func(hash string) bool { return strings.HasPrefix(hash, "$") })
+	}
 	if err := s.must(ctx, Command{Args: []string{"/usr/bin/chpasswd", "--encrypted"}, Input: u.Name + ":" + u.PasswordHash + "\n"}); err != nil {
+		return fmt.Errorf("set the password: %w", err)
+	}
+	// It would also be content with an empty line.
+	if err := has(func(hash string) bool { return hash == u.PasswordHash }); err != nil {
 		return fmt.Errorf("set the password: %w", err)
 	}
 	u.PasswordHash = ""
