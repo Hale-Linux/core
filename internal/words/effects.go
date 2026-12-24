@@ -11,7 +11,7 @@ var effects = map[string]map[string]text.T{
 	},
 	"NetworkManager": {
 		"restart": text.New("İnternet birkaç saniye kesilir, sonra geri gelir.", "You go offline for a few seconds, then the connection comes back."),
-		"stop":    text.New("İnternet kesilir, yardımcı da çevrimdışı kalır.", "You go offline, and so does the assistant."),
+		"stop":    text.New("İnternet kesilir, Memo da çevrimdışı kalır.", "You go offline, and so does Memo."),
 	},
 	"wpa_supplicant": {
 		"restart": text.New("Wi-Fi birkaç saniye kesilir, sonra geri gelir.", "Wi-Fi drops for a few seconds, then comes back."),

@@ -297,7 +297,7 @@ func TestReplacesWhatCannotBeUsed(t *testing.T) {
 		t.Errorf("passwd: %s", c.get("etc/passwd"))
 	}
 	if slices.ContainsFunc(c.commands, func(s string) bool { return strings.Contains(s, "$ setup") }) {
-		t.Error("the assistant was set up without anything to say")
+		t.Error("Memo was set up without anything to say")
 	}
 	if !strings.Contains(c.log.String(), "version locale timezone hostname keyboard.layout apps apps apps") {
 		t.Errorf("log: %s", c.log.String())

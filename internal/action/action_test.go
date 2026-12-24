@@ -120,8 +120,8 @@ func TestEveryAction(t *testing.T) {
 		{net, "firewall_add_port", args{"port": "1000-9000/udp"}, nil, "1000-9000 (UDP) portu dışarıya açıldı", policy.Critical, "", true},
 		{net, "sandbox_run", args{"command": "ls", "work_dir": "Belgeler", "allow_net": "true"}, nil, "Kapalı alanda bir komut denendi", "", "sandboxed: ls", false},
 
-		{"hale", "mode", args{"mode": "locked"}, nil, "Yardımcı kilitlendi", "", "", true},
-		{"hale", "mode", args{"mode": "autonomous"}, nil, "Yardımcı artık sana sormadan çalışıyor", policy.Critical, "", true},
+		{"hale", "mode", args{"mode": "locked"}, nil, "Memo kilitlendi", "", "", true},
+		{"hale", "mode", args{"mode": "autonomous"}, nil, "Memo artık sana sormadan çalışıyor", policy.Critical, "", true},
 	}
 	seen := map[string]bool{}
 	for _, c := range cases {

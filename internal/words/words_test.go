@@ -69,3 +69,29 @@ func TestService(t *testing.T) {
 		}
 	}
 }
+
+func TestQuestion(t *testing.T) {
+	for name, w := range questions {
+		if w.title.TR == "" || w.title.EN == "" || strings.ContainsAny(w.title.TR+w.title.EN, "!_") || len([]rune(w.title.TR)) > 64 {
+			t.Errorf("%s: %+v", name, w.title)
+		}
+	}
+	for _, c := range []struct{ tool, action, args, title, about string }{
+		{"run_command", "", `{"command":"ls -la ~/Belgeler","cwd":"/home/deniz"}`, "Memo bir komut çalıştırmak istiyor", "ls -la ~/Belgeler\n/home/deniz"},
+		{"sys_package_env", "distrobox_exec", `{"action":"distrobox_exec","name":"dev","command":"make"}`, "Memo ayrı bir ortamda komut çalıştırmak istiyor", "make"},
+		{"mail_send", "", `{"account_id":"7","to":["ada@example.org","can@example.org"],"subject":"Toplantı","body":"Yarın 10'da."}`, "Memo bir posta göndermek istiyor", "ada@example.org, can@example.org\nToplantı\nYarın 10'da."},
+		{"whatsapp_send", "", `{"jid":"905321234567@s.whatsapp.net","text":"Geliyorum"}`, "Memo bir mesaj göndermek istiyor", "905321234567\nGeliyorum"},
+		{"configure_provider", "", `{"name":"openai","api_key":"sk-secret","model":"m"}`, "Memo kullandığı modeli değiştirmek istiyor", "openai\nm"},
+		{"run_command", "", `{"command":"echo a\u202eb\u0000"}`, "Memo bir komut çalıştırmak istiyor", `echo a\u202eb\u0000`},
+		{"new_tool", "", `{"token":"secret"}`, "Memo bir adım için iznini istiyor", ""},
+		{"run_command", "", `nonsense`, "Memo bir komut çalıştırmak istiyor", ""},
+		{"run_command", "", `{"command":7}`, "Memo bir komut çalıştırmak istiyor", ""},
+	} {
+		if title, about := Question(c.tool, c.action, c.args); title.TR != c.title || about != c.about {
+			t.Errorf("%s %s: %q, %q", c.tool, c.args, title.TR, about)
+		}
+	}
+	if _, about := Question("run_command", "", `{"command":"`+strings.Repeat("x", 5000)+`"}`); !strings.HasSuffix(about, "… (+4400)") {
+		t.Errorf("a long command ends with %q", about[len(about)-20:])
+	}
+}

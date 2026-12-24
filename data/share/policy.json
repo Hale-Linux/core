@@ -34,7 +34,7 @@
      "why": {"tr": "Şifre sorulması gereken işleri bu hizmet denetler.", "en": "It checks everything that needs your password."}},
     {"units": ["NetworkManager.*", "wpa_supplicant.*", "iwd.*"],
      "refuse": [], "critical": ["stop", "disable"],
-     "why": {"tr": "Durursa internet kesilir ve yardımcı da çevrimdışı kalır.", "en": "If it stops, you go offline and so does the assistant."}},
+     "why": {"tr": "Durursa internet kesilir ve Memo da çevrimdışı kalır.", "en": "If it stops, you go offline and so does Memo."}},
     {"units": ["firewalld.*", "nftables.*", "iptables.*", "ip6tables.*", "fail2ban.*", "usbguard*", "auditd.*", "audit-rules.*", "selinux-*", "clamav-*", "clamd@*"],
      "refuse": [], "critical": ["stop", "disable"],
      "why": {"tr": "Durursa bilgisayar korumasız kalır.", "en": "If it stops, the computer is not protected."}},

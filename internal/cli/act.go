@@ -160,7 +160,7 @@ func (a *App) lock(ctx context.Context, args []string) error {
 	if err := s.Lockdown(ctx); err != nil {
 		return err
 	}
-	fmt.Fprintln(a.Out, a.in("Yardımcı kilitlendi, süren işler durduruldu. Açmak için: hale mode hybrid", "The assistant is locked and what was running was stopped. To unlock: hale mode hybrid"))
+	fmt.Fprintln(a.Out, a.in("Memo kilitlendi, süren işler durduruldu. Açmak için: hale mode hybrid", "Memo is locked and what was running was stopped. To unlock: hale mode hybrid"))
 	return nil
 }
 

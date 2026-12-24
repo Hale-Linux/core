@@ -3,7 +3,7 @@
   "state": "off",
   "ready": false,
   "configured": false,
-  "detail": {"tr": "Yardımcının ayarı yapılmadı", "en": "The assistant is not set up yet"},
+  "detail": {"tr": "Memo’nun ayarı yapılmadı", "en": "Memo is not set up yet"},
   "flow": [
     {"id": "01KDX000000000000000000001", "ago": "4m", "actor": "system", "tool": "sys_package_env", "action": "flatpak_install",
      "title": {"tr": "Firefox kuruluyor", "en": "Installing Firefox"},

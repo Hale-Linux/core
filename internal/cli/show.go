@@ -56,7 +56,7 @@ func (a *App) status(ctx context.Context, args []string) error {
 	if w, ok := modeWords[mode]; ok {
 		mode = w.In(a.Lang)
 	}
-	row("Yardımcı", "Assistant", mode)
+	row("Memo", "Memo", mode)
 	if waiting, err := s.Pending(ctx); err == nil {
 		for _, p := range waiting {
 			row("Bekleyen", "Waiting", p.Title.In(a.Lang)+". "+howToApprove.In(a.Lang))
@@ -234,7 +234,7 @@ func (a *App) when(ms int64) string {
 // reachable turns "nobody is there" into words, for commands that need a session.
 func (a *App) reachable(err error) error {
 	if errors.Is(err, system.ErrMissing) {
-		return say("Yardımcıya ulaşılamadı, oturum hizmeti çalışmıyor.", "The assistant cannot be reached, the session service is not running.")
+		return say("Memo’ya ulaşılamadı, oturum hizmeti çalışmıyor.", "Memo cannot be reached, the session service is not running.")
 	}
 	return err
 }

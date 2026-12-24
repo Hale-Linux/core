@@ -196,7 +196,7 @@ func TestLockdownStopsEverything(t *testing.T) {
 		t.Fatal(err)
 	}
 	eventually(t, "nothing is left", func() bool { return b.event(running.ID).State == api.StateFailed })
-	if e := b.event(running.ID); e.Detail.TR != "Yardımcı kilitlenince durduruldu." {
+	if e := b.event(running.ID); e.Detail.TR != "Memo kilitlenince durduruldu." {
 		t.Errorf("got %+v", e)
 	}
 	if e := b.event(waiting.ID); e.State != api.StateRefused {

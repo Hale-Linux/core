@@ -348,7 +348,7 @@ func (e *Engine) Lockdown(ctx context.Context, by Caller) error {
 	e.stopAll(errLocked)
 	e.out.ModeChanged(policy.Locked)
 	rec := journal.Record{Event: api.Event{ID: id.New(), Time: e.world.Now().UnixMilli(), Actor: api.ActorUser, UID: by.UID, Tool: "hale", Action: "mode",
-		Title: text.New("Yardımcı kilitlendi", "The assistant is locked"), Detail: text.New("Süren işler durduruldu.", "What was running was stopped."),
+		Title: text.New("Memo kilitlendi", "Memo is locked"), Detail: text.New("Süren işler durduruldu.", "What was running was stopped."),
 		State: api.StateDone, Undo: api.UndoNo}}
 	e.record(rec)
 	return ctx.Err()

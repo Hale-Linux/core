@@ -46,9 +46,13 @@ var (
 	Writing       = text.New("Yazıyor", "Writing")
 	Speaking      = text.New("Konuşuyor", "Speaking")
 	WakingUp      = text.New("Uyanıyor", "Waking up")
-	NotInstalled  = text.New("Yardımcı kurulu değil", "The assistant is not installed")
-	NotConfigured = text.New("Yardımcının ayarı yapılmadı", "The assistant is not set up yet")
+	NotInstalled  = text.New("Memo kurulu değil", "Memo is not installed")
+	NotConfigured = text.New("Memo’nun ayarı yapılmadı", "Memo is not set up yet")
 	Cancelled     = text.New("Durduruldu", "Stopped")
+	Finished      = text.New("Bitti.", "Done.")
+	GoesOn        = text.New("Arkada sürüyor", "Goes on in the background")
+	NotAllowed    = text.New("İzin verilmedi", "Not allowed")
+	Asks          = text.New("Memo bir şey soruyor", "Memo has a question")
 )
 
 // general is for tools this table does not know.

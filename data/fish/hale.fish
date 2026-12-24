@@ -10,11 +10,11 @@ end
 complete -c hale -f
 set -l first 'not __fish_seen_subcommand_from status ask flow undo mode lock update rollback log help'
 complete -c hale -n $first -a status -d (__hale_say 'Durumu gösterir' 'Show how things are')
-complete -c hale -n $first -a ask -d (__hale_say 'Yardımcıya sorar, iş verir' 'Ask the assistant, give it work')
+complete -c hale -n $first -a ask -d (__hale_say 'Memo’ya sorar, iş verir' 'Ask Memo, give it work')
 complete -c hale -n $first -a flow -d (__hale_say 'Son yapılanları gösterir' 'Show what was done lately')
 complete -c hale -n $first -a undo -d (__hale_say 'Bir işi geri alır' 'Take something back')
-complete -c hale -n $first -a mode -d (__hale_say 'Yardımcının yetkisi' 'What the assistant may do')
-complete -c hale -n $first -a lock -d (__hale_say 'Yardımcıyı hemen kilitler' 'Lock the assistant at once')
+complete -c hale -n $first -a mode -d (__hale_say 'Memo’nun yetkisi' 'What Memo may do')
+complete -c hale -n $first -a lock -d (__hale_say 'Memo’yu hemen kilitler' 'Lock Memo at once')
 complete -c hale -n $first -a update -d (__hale_say 'Sistemin yeni sürümünü indirir' 'Download the new version of the system')
 complete -c hale -n $first -a rollback -d (__hale_say 'Sistemin önceki sürümüne döner' 'Go back to the previous version of the system')
 complete -c hale -n $first -a log -d (__hale_say 'Yapılanların ayrıntılı kaydı' 'The detailed record')

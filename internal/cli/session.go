@@ -31,9 +31,9 @@ func failed(err error) error {
 	case "Unknown":
 		return system.ErrUnknown
 	case "Busy":
-		return say("Yardımcı şu an çalışıyor. Bitmesini bekle ya da masaüstünden durdur.", "The assistant is working. Wait for it or stop it on the desktop.")
+		return say("Memo şu an çalışıyor. Bitmesini bekle ya da masaüstünden durdur.", "Memo is working. Wait for it or stop it on the desktop.")
 	case "NotReady":
-		return say("Yardımcı kullanılamıyor: kurulu değil ya da ayarı yapılmadı.", "The assistant cannot be used: it is not installed or not set up.")
+		return say("Memo kullanılamıyor: kurulu değil ya da ayarı yapılmadı.", "Memo cannot be used: it is not installed or not set up.")
 	case "Invalid":
 		return say("İstek boş ya da çok uzun.", "The request is empty or too long.")
 	case "org.freedesktop.DBus.Error.ServiceUnknown", "org.freedesktop.DBus.Error.NameHasNoOwner":

@@ -18,16 +18,16 @@ var modes = map[policy.Mode]struct {
 	titles  Titles
 	happens text.T
 }{
-	policy.Locked: {Titles{text.New("Yardımcı kilitlenecek", "The assistant will be locked"), text.New("Yardımcı kilitleniyor", "Locking the assistant"), text.New("Yardımcı kilitlendi", "The assistant is locked"),
-		text.New("Yardımcı kilitlenemedi", "The assistant could not be locked"), text.New("Yardımcı kilitlenmedi", "The assistant was not locked")},
+	policy.Locked: {Titles{text.New("Memo kilitlenecek", "Memo will be locked"), text.New("Memo kilitleniyor", "Locking Memo"), text.New("Memo kilitlendi", "Memo is locked"),
+		text.New("Memo kilitlenemedi", "Memo could not be locked"), text.New("Memo kilitlenmedi", "Memo was not locked")},
 		text.New("Sisteme dokunan hiçbir işi yapamaz, geri kalan her değişikliği sorar.", "It cannot do anything that touches the system and asks about every other change.")},
-	policy.Hybrid: {Titles{text.New("Yardımcı onayınla çalışacak", "The assistant will work with your approval"), text.New("Yardımcının yetkisi değişiyor", "Changing what the assistant may do"),
-		text.New("Yardımcı onayınla çalışıyor", "The assistant works with your approval"), text.New("Yardımcının yetkisi değiştirilemedi", "What the assistant may do could not be changed"),
-		text.New("Yardımcının yetkisi değişmedi", "What the assistant may do was not changed")},
+	policy.Hybrid: {Titles{text.New("Memo onayınla çalışacak", "Memo will work with your approval"), text.New("Memo’nun yetkisi değişiyor", "Changing what Memo may do"),
+		text.New("Memo onayınla çalışıyor", "Memo works with your approval"), text.New("Memo’nun yetkisi değiştirilemedi", "What Memo may do could not be changed"),
+		text.New("Memo’nun yetkisi değişmedi", "What Memo may do was not changed")},
 		text.New("Uygulama, ses ve ekran işlerini kendi yapar. Sisteme dokunan her işte sana sorar.", "It handles apps, sound and display on its own and asks about everything that touches the system.")},
-	policy.Autonomous: {Titles{text.New("Yardımcı sana sormadan çalışacak", "The assistant will work without asking"), text.New("Yardımcının yetkisi değişiyor", "Changing what the assistant may do"),
-		text.New("Yardımcı artık sana sormadan çalışıyor", "The assistant now works without asking"), text.New("Yardımcının yetkisi değiştirilemedi", "What the assistant may do could not be changed"),
-		text.New("Yardımcının yetkisi değişmedi", "What the assistant may do was not changed")},
+	policy.Autonomous: {Titles{text.New("Memo sana sormadan çalışacak", "Memo will work without asking"), text.New("Memo’nun yetkisi değişiyor", "Changing what Memo may do"),
+		text.New("Memo artık sana sormadan çalışıyor", "Memo now works without asking"), text.New("Memo’nun yetkisi değiştirilemedi", "What Memo may do could not be changed"),
+		text.New("Memo’nun yetkisi değişmedi", "What Memo may do was not changed")},
 		text.New("Hizmetleri, güvenlik duvarını ve sistemi sana sormadan değiştirir. Yalnızca geri alınamayan işleri sorar.", "It changes services, the firewall and the system without asking. It only asks about what cannot be undone.")},
 }
 

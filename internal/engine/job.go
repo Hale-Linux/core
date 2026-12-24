@@ -66,7 +66,7 @@ var (
 func detailOf(cause error) text.T {
 	switch cause {
 	case errLocked:
-		return text.New("Yardımcı kilitlenince durduruldu.", "It was stopped when the assistant was locked.")
+		return text.New("Memo kilitlenince durduruldu.", "It was stopped when Memo was locked.")
 	case errClosing:
 		return text.New("Bilgisayar kapanırken durduruldu.", "It was stopped while the computer was shutting down.")
 	case errExpired:
@@ -85,7 +85,7 @@ var (
 	notUndoable   = text.New("Bu iş geri alınamaz ya da zaten geri alındı.", "This cannot be undone, or it was undone already.")
 	notRepeatable = text.New("Yalnızca olmayan işler yeniden denenir.", "Only something that did not work can be tried again.")
 	onlyAdmins    = text.New("Bunu yalnızca bilgisayarın yöneticisi yapabilir.", "Only an administrator of this computer can do this.")
-	modeLocked    = text.New("Yardımcı kilitli, sisteme dokunamaz.", "The assistant is locked and cannot touch the system.")
+	modeLocked    = text.New("Memo kilitli, sisteme dokunamaz.", "Memo is locked and cannot touch the system.")
 	saidNoBefore  = text.New("Az önce izin vermedin, yeniden sorulmadı.", "You said no a moment ago, so it was not asked again.")
 	tired         = text.New("Üst üste çok fazla izin istendi, bir süre yeni istek sorulmayacak.", "Too many approvals were asked for in a row. No more will be asked for a while.")
 )

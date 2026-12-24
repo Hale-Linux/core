@@ -111,7 +111,7 @@ func TestShows(t *testing.T) {
 	if code != 0 {
 		t.Errorf("exit code %d", code)
 	}
-	wants(t, out, "◌ Onayını bekliyor, Bluetooth", "Yardımcı   onayınla çalışıyor", "Bekleyen   Bluetooth yeniden başlatılacak. Onay ekranı: Ctrl+Alt+Shift+Esc", "Sistem     Hale 0.1", "Son iş     Krita kuruldu, ")
+	wants(t, out, "◌ Onayını bekliyor, Bluetooth", "Memo       onayınla çalışıyor", "Bekleyen   Bluetooth yeniden başlatılacak. Onay ekranı: Ctrl+Alt+Shift+Esc", "Sistem     Hale 0.1", "Son iş     Krita kuruldu, ")
 	out, _, _ = run(t, d, "tr", "flow")
 	wants(t, out, "Bugün", "1  ", "○ Krita kuruldu", "Geri almak için: hale undo 1", "× Yazıcı başlatılamadı")
 	out, _, _ = run(t, d, "en", "flow", "1")

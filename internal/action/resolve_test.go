@@ -59,7 +59,7 @@ func TestMemoSourceAgrees(t *testing.T) {
 	}
 	raw, err := os.ReadFile(source + "/internal/agent/tools_os.go")
 	if err != nil {
-		t.Skip("the source of the assistant is not here")
+		t.Skip("the source of Memo is not here")
 	}
 	for block := range strings.SplitSeq(string(raw), "\n") {
 		_, schema, ok := strings.Cut(block, "`{\"type\":\"object\"")

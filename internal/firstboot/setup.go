@@ -57,7 +57,7 @@ var (
 	sayBegin    = text.New("İlk açılış hazırlanıyor", "Getting ready for the first start")
 	sayAccount  = text.New("Hesabın oluşturuluyor", "Creating your account")
 	saySettings = text.New("Dil, klavye ve saat ayarlanıyor", "Setting language, keyboard and time")
-	sayMemo     = text.New("Yardımcı hazırlanıyor", "Preparing the assistant")
+	sayMemo     = text.New("Memo hazırlanıyor", "Preparing Memo")
 	sayLabels   = text.New("Dosyalar düzenleniyor", "Putting your files in order")
 	sayFailed   = text.New("Hesabın oluşturulamadı. Bilgisayarı yeniden başlat, yine olmazsa Hale’yi yeniden kur.",
 		"Your account could not be created. Restart the computer. If that does not help, install Hale again.")

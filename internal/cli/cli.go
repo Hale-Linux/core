@@ -79,11 +79,11 @@ var commands []command
 func init() {
 	commands = []command{
 		{"status", "", text.New("durumu gösterir", "shows how things are"), (*App).status},
-		{"ask", "…", text.New("yardımcıya sorar, iş verir", "asks the assistant, gives it work"), (*App).ask},
+		{"ask", "…", text.New("Memo’ya sorar, iş verir", "asks Memo, gives it work"), (*App).ask},
 		{"flow", "[N]", text.New("son yapılanları gösterir", "shows what was done lately"), (*App).flow},
 		{"undo", "[N]", text.New("bir işi geri alır, yazmazsan sonuncusunu", "takes something back, the last one if you do not say which"), (*App).undo},
-		{"mode", "[…]", text.New("yardımcının yetkisi: locked, hybrid, autonomous", "what the assistant may do: locked, hybrid, autonomous"), (*App).mode},
-		{"lock", "", text.New("yardımcıyı hemen kilitler, süren işleri durdurur", "locks the assistant at once and stops what is running"), (*App).lock},
+		{"mode", "[…]", text.New("Memo’nun yetkisi: locked, hybrid, autonomous", "what Memo may do: locked, hybrid, autonomous"), (*App).mode},
+		{"lock", "", text.New("Memo’yu hemen kilitler, süren işleri durdurur", "locks Memo at once and stops what is running"), (*App).lock},
 		{"update", "", text.New("sistemin yeni sürümünü indirir", "downloads the new version of the system"), (*App).update},
 		{"rollback", "", text.New("sistemin önceki sürümüne döner", "goes back to the previous version of the system"), (*App).rollback},
 		{"log", "[N] [--json]", text.New("yapılanların ayrıntılı kaydı", "the detailed record of what was done"), (*App).log},
