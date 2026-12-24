@@ -2,7 +2,6 @@ package firstboot
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -154,20 +153,10 @@ func degrees(s string, n int) (float64, bool) {
 // login lets the person in without the password, once after every start of the
 // computer, if that was chosen. Whichever login screen is there reads its own file.
 func (s *Setup) login() {
-	name := ""
-	if s.plan.User.Autologin {
-		name = s.plan.User.Name
-	}
-	raw, err := json.Marshal(struct {
-		Autologin string `json:"autologin"`
-	}{name})
-	if err == nil {
-		err = s.write("etc/hale/login.json", string(raw)+"\n", 0o644)
-	}
-	s.try("login", err)
-	if name == "" {
+	if !s.plan.User.Autologin {
 		return
 	}
+	name := s.plan.User.Name
 	s.try("login", s.write("etc/plasmalogin.conf.d/50-hale.conf", "[Autologin]\nUser="+name+"\nSession=plasma\nRelogin=false\n", 0o644))
 	const greetd = "etc/greetd/config.toml"
 	old, err := os.ReadFile(s.path(greetd))

@@ -24,7 +24,6 @@ func TestFirstStart(t *testing.T) {
 		"etc/hostname":                        "mutfak\n",
 		"etc/locale.conf":                     "LANG=tr_TR.UTF-8\n",
 		"etc/vconsole.conf":                   "KEYMAP=tr-f\nFONT=eurlatgr\nXKBLAYOUT=tr\nXKBMODEL=pc105\nXKBVARIANT=f\n",
-		"etc/hale/login.json":                 `{"autologin":"deniz"}` + "\n",
 		"etc/hale/xdg/knighttimerc":           "[General]\nSource=Location\n\n[Location]\nAutomatic=false\nLatitude=41.0167\nLongitude=28.9667\n",
 		AppsFile:                              `{"apps":["org.mozilla.firefox","org.gimp.GIMP"]}` + "\n",
 		"var/home/deniz/.bashrc":              "# hi\n",
@@ -287,7 +286,7 @@ func TestReplacesWhatCannotBeUsed(t *testing.T) {
 	}
 	for name, want := range map[string]string{
 		"etc/hostname": "hale\n", "etc/locale.conf": "LANG=tr_TR.UTF-8\n", "etc/vconsole.conf": "KEYMAP=tr\nFONT=eurlatgr\nXKBLAYOUT=tr\nXKBMODEL=pc105\n",
-		AppsFile: `{"apps":["org.a.B"]}` + "\n", "etc/hale/login.json": `{"autologin":""}` + "\n", "etc/hale/xdg/knighttimerc": "", "etc/plasmalogin.conf.d/50-hale.conf": "",
+		AppsFile: `{"apps":["org.a.B"]}` + "\n", "etc/hale/xdg/knighttimerc": "", "etc/plasmalogin.conf.d/50-hale.conf": "",
 	} {
 		if got := c.get(name); got != want {
 			t.Errorf("%s: %q, want %q", name, got, want)
