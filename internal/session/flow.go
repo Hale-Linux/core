@@ -9,6 +9,7 @@ import (
 
 	"github.com/Hale-Linux/core/internal/api"
 	"github.com/Hale-Linux/core/internal/journal"
+	"github.com/Hale-Linux/core/internal/memo"
 	"github.com/Hale-Linux/core/internal/notify"
 	"github.com/Hale-Linux/core/internal/system"
 )
@@ -161,7 +162,20 @@ func (l *Live) Retry(event string) error {
 		if all := rec.Request.Args["pictures"]; all != "" {
 			pictures = strings.Split(all, "\n")
 		}
-		_, err := l.begin(rec.Request.Reason, pictures, l.goesOn, false)
+		// The same words go to the same assistant, whoever is the main one by now.
+		who, chosen := rec.Request.Args["assistant"], rec.Request.Args["chat"]
+		if who == "" && chosen == "" {
+			who = memo.Own // from before there were others
+		}
+		_, err := l.begin(wish{ask: rec.Request.Reason, pictures: pictures, only: chosen != "", in: func() (string, string) {
+			if chosen != "" {
+				return chosen, ""
+			}
+			if chat := l.goesOn(); l.last.Assistant == who {
+				return chat, who
+			}
+			return "", who
+		}})
 		return err
 	}
 	ctx, cancel := context.WithTimeout(l.ctx, busLimit)

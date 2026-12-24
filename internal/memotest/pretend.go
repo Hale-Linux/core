@@ -23,7 +23,7 @@ type Memo struct {
 
 	mu       sync.Mutex
 	server   *httptest.Server
-	activity map[string]string
+	activity map[string]any
 	changed  chan struct{}
 	chats    int
 	answers  map[string]chan bool        // open questions
@@ -44,19 +44,26 @@ type Memo struct {
 	// Old makes it one from before there were keys. Otherwise it writes a new one
 	// whenever it wakes, before its address, and answers nobody without it.
 	Old bool
+	// Others are the assistants besides itself, "id" to state; Who answers in which chat.
+	Others map[string]string
+	Who    map[string]string
+	news   int
+	// Slip is an assistant that says it is ready and then is not.
+	Slip string
 }
 
 // NewMemo returns an assistant that sleeps. address is the file where it says
 // where it is once it is awake.
 func NewMemo(t *testing.T, address string) *Memo {
-	return &Memo{t: t, address: address, activity: map[string]string{"state": "idle"}, changed: make(chan struct{}), answers: map[string]chan bool{}, working: map[string]chan struct{}{},
-		talks: map[string][]map[string]any{}, Titles: map[string]string{}, Pictures: map[string][]byte{}}
+	return &Memo{t: t, address: address, activity: map[string]any{"state": "idle"}, changed: make(chan struct{}), answers: map[string]chan bool{}, working: map[string]chan struct{}{},
+		talks: map[string][]map[string]any{}, Titles: map[string]string{}, Pictures: map[string][]byte{}, Others: map[string]string{}, Who: map[string]string{}}
 }
 
 // Wake starts it.
 func (m *Memo) Wake() {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/mascot/activity", m.follow)
+	mux.HandleFunc("GET /api/assistants", m.assistants)
 	mux.HandleFunc("POST /api/chats/new", m.newChat)
 	mux.HandleFunc("GET /api/chats", m.list)
 	mux.HandleFunc("GET /api/messages", m.messages)
@@ -138,7 +145,7 @@ func (m *Memo) Fall() {
 func (m *Memo) Does(state, tool, action string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.activity = map[string]string{"state": state, "tool_name": tool, "action": action}
+	m.activity = map[string]any{"state": state, "tool_name": tool, "action": action, "assistants": m.news}
 	close(m.changed)
 	m.changed = make(chan struct{})
 }
@@ -178,13 +185,27 @@ func body(r *http.Request) map[string]string {
 }
 
 func (m *Memo) newChat(w http.ResponseWriter, r *http.Request) {
-	if b := body(r); b["activate"] != "false" {
+	b := body(r)
+	if b["activate"] != "false" {
 		m.t.Errorf("a new chat pushes the window aside: %v", b)
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	who := b["assistant"]
+	if state, known := m.Others[who]; who != "" && (state != "ready" || who == m.Slip) {
+		code, status := "assistant_unknown", http.StatusBadRequest
+		if known {
+			code, status = "assistant_not_ready", http.StatusConflict
+		}
+		w.WriteHeader(status)
+		fmt.Fprintf(w, `{"error":"no","error_code":%q}`, code)
+		return
+	}
 	m.chats++
 	chat := fmt.Sprintf("chat%d", m.chats)
+	if who != "" {
+		m.Who[chat] = who
+	}
 	m.talks[chat], m.order = nil, append(m.order, chat)
 	fmt.Fprintf(w, `{"id":%q}`, chat)
 }
@@ -202,6 +223,7 @@ func (m *Memo) send(w http.ResponseWriter, r *http.Request) {
 	refuse, play := m.Refuse, m.Play
 	m.Refuse = false
 	_, known := m.talks[chat]
+	away := m.Who[chat] != "" && m.Others[m.Who[chat]] != "ready"
 	m.Sent = append(m.Sent, chat+": "+b["message"])
 	m.mu.Unlock()
 	switch {
@@ -210,6 +232,10 @@ func (m *Memo) send(w http.ResponseWriter, r *http.Request) {
 		return
 	case !known: // it only finds out when the stream is open
 		event(w, map[string]any{"error": "sohbet bulunamadı: " + chat, "done": true})
+		return
+	}
+	if away {
+		event(w, map[string]any{"error": "no", "error_code": "assistant_not_ready", "done": true})
 		return
 	}
 	// As in the real one, the work goes on when nobody listens any more.

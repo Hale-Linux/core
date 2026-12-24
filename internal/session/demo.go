@@ -29,7 +29,8 @@ type Script struct {
 	Start      string            `json:"start"`  // scene to play at once
 	OnAsk      string            `json:"on_ask"` // scene to play when somebody asks
 	Scenes     map[string][]Beat `json:"scenes"`
-	Chats      []ScriptChat      `json:"chats"` // newest first
+	Chats      []ScriptChat      `json:"chats"`      // newest first
+	Assistants []api.Assistant   `json:"assistants"` // default Memo alone
 }
 
 // ScriptEvent is an event with a time that makes sense whenever it is shown.
@@ -88,6 +89,18 @@ func LoadScript(path string) (*Script, error) {
 			return nil, fmt.Errorf("%s: there is no scene %q", path, name)
 		}
 	}
+	if len(s.Assistants) == 0 {
+		s.Assistants = []api.Assistant{{ID: "memo", Name: "Memo", State: api.AssistantReady, Main: true}}
+	}
+	mains := 0
+	for _, a := range s.Assistants {
+		if a.Main {
+			mains++
+		}
+	}
+	if s.Assistants[0].ID != "memo" || mains != 1 {
+		return nil, fmt.Errorf("%s: memo has to be the first assistant, and one the main one", path)
+	}
 	return &s, nil
 }
 
@@ -116,7 +129,7 @@ func NewDemo(s *Script, lang string, speed float64, at string, out Listener) *De
 	d := &Demo{script: s, lang: lang, speed: speed, at: at, out: out, now: time.Now}
 	d.view = View{State: orElse(s.State, Idle), Detail: s.Detail.In(lang), Ready: s.Ready == nil || *s.Ready,
 		Model: Model{Configured: s.Configured == nil || *s.Configured, Kind: s.ModelKind, Name: s.ModelName},
-		Mood:  orElse(s.Mood, "night"), MoodChoice: "auto", Since: d.now().UnixMilli()}
+		Mood:  orElse(s.Mood, "night"), MoodChoice: "auto", Since: d.now().UnixMilli(), Assistants: slices.Clone(s.Assistants)}
 	if s.Detail.Empty() && d.view.State == Idle {
 		d.view.Detail = words.StartTyping.In(lang)
 	}
@@ -163,18 +176,25 @@ func (d *Demo) event(e ScriptEvent) api.Event {
 // Run plays the first scene, if there is one.
 func (d *Demo) Run() {
 	if d.script.Start != "" {
-		d.play(d.script.Start, "", "")
+		d.play(d.script.Start, "", "", "")
 	}
 }
 
-func (d *Demo) play(scene, chat, ask string) string {
+// play begins a scene in a chat, or with an assistant in a new one. Without both the
+// main one answers.
+func (d *Demo) play(scene, chat, assistant, ask string) string {
 	d.mu.Lock()
+	if i := d.find(chat); i >= 0 {
+		assistant = d.chats[i].Assistant
+	} else if assistant == "" {
+		assistant = d.main()
+	}
 	if d.stop != nil {
 		close(d.stop)
 	}
 	stop, decided := make(chan struct{}), make(chan bool, 1)
 	d.stop, d.decided, d.scene = stop, decided, scene
-	d.current = api.Current{ID: id.New(), Chat: orElse(chat, id.New()), Ask: ask, State: Working, Steps: []api.Step{}}
+	d.current = api.Current{ID: id.New(), Chat: orElse(chat, id.New()), Assistant: assistant, Ask: ask, State: Working, Steps: []api.Step{}}
 	d.view.Step, d.view.Steps, d.view.Pending = 0, 0, 0
 	d.view.Chat, d.view.ChatTitle = d.current.Chat, d.title(d.current.Chat)
 	key := d.current.ID

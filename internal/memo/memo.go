@@ -172,6 +172,8 @@ type Activity struct {
 	State  string `json:"state"`
 	Tool   string `json:"tool_name"`
 	Action string `json:"action"`
+	// Assistants becomes another number when something about them may be different.
+	Assistants int64 `json:"assistants"`
 }
 
 // Follow reports what the assistant does, first how it is now, until ctx or the
@@ -190,20 +192,6 @@ func (c *Client) Follow(ctx context.Context, heard func(Activity)) error {
 		heard(a)
 		return nil
 	})
-}
-
-// NewChat opens a chat for one question. The window keeps showing what it shows.
-func (c *Client) NewChat(ctx context.Context) (string, error) {
-	var chat struct {
-		ID string `json:"id"`
-	}
-	if err := c.call(ctx, "/api/chats/new", map[string]bool{"activate": false}, &chat); err != nil {
-		return "", err
-	}
-	if chat.ID == "" {
-		return "", errors.New("the assistant opened no chat")
-	}
-	return chat.ID, nil
 }
 
 // Stop ends the work in a chat. Not listening any longer does not end it.

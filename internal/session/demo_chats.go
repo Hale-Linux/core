@@ -1,6 +1,7 @@
 package session
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"time"
@@ -13,10 +14,11 @@ import (
 
 // ScriptChat is a chat that is there from the beginning.
 type ScriptChat struct {
-	ID       string          `json:"id"`
-	Title    text.T          `json:"title"`
-	Ago      string          `json:"ago"` // when the last message came; the others are a minute apart
-	Messages []ScriptMessage `json:"messages"`
+	ID        string          `json:"id"`
+	Title     text.T          `json:"title"`
+	Assistant string          `json:"assistant"` // default memo
+	Ago       string          `json:"ago"`       // when the last message came; the others are a minute apart
+	Messages  []ScriptMessage `json:"messages"`
 }
 
 // ScriptMessage is a message in both languages.
@@ -30,7 +32,7 @@ type ScriptMessage struct {
 func (d *Demo) chat(c ScriptChat) api.History {
 	ago, _ := time.ParseDuration(c.Ago)
 	last := d.now().Add(-ago)
-	h := api.History{ID: orElse(c.ID, id.New()), Title: c.Title.In(d.lang), Messages: []api.Message{}}
+	h := api.History{ID: orElse(c.ID, id.New()), Title: c.Title.In(d.lang), Assistant: orElse(c.Assistant, "memo"), Messages: []api.Message{}}
 	for i, m := range c.Messages {
 		one := api.Message{From: orElse(m.From, api.FromPerson), Text: m.Text.In(d.lang), Pictures: append([]string{}, m.Pictures...), Steps: []api.Step{},
 			Time: last.Add(time.Duration(i+1-len(c.Messages)) * time.Minute).UnixMilli()}
@@ -57,7 +59,7 @@ func (d *Demo) title(chat string) string {
 // keep moves the request that ends now into its chat. The caller holds the lock.
 func (d *Demo) keep() {
 	now, c := d.now().UnixMilli(), d.current
-	h := api.History{ID: c.Chat, Title: text.Clean(c.Ask, 60)}
+	h := api.History{ID: c.Chat, Title: text.Clean(c.Ask, 60), Assistant: c.Assistant}
 	if i := d.find(c.Chat); i >= 0 {
 		h = d.chats[i]
 		d.chats = slices.Delete(slices.Clone(d.chats), i, i+1)
@@ -80,7 +82,73 @@ func (d *Demo) AskIn(chat, ask string, pictures []string) (string, error) {
 	if d.script.OnAsk == "" {
 		return "", ErrNotReady
 	}
-	return d.play(d.script.OnAsk, chat, ask), nil
+	return d.play(d.script.OnAsk, chat, "", ask), nil
+}
+
+// main is who answers in a new chat. The caller holds the lock.
+func (d *Demo) main() string {
+	return d.view.Assistants[slices.IndexFunc(d.view.Assistants, func(a api.Assistant) bool { return a.Main })].ID
+}
+
+// ready makes sure that an assistant can be asked.
+func (d *Demo) ready(assistant string) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	i := slices.IndexFunc(d.view.Assistants, func(a api.Assistant) bool { return a.ID == assistant })
+	switch {
+	case i < 0:
+		return ErrUnknown
+	case d.view.Assistants[i].State != api.AssistantReady:
+		return ErrNotReady
+	}
+	return nil
+}
+
+// AskWith implements Source.
+func (d *Demo) AskWith(assistant, ask string, pictures []string) (string, error) {
+	if err := d.ready(assistant); err != nil {
+		return "", err
+	}
+	if ask = strings.TrimSpace(ask); ask == "" && len(pictures) == 0 {
+		return "", ErrInvalid
+	}
+	if d.script.OnAsk == "" {
+		return "", ErrNotReady
+	}
+	return d.play(d.script.OnAsk, "", assistant, orElse(ask, words.LookAtIt.In(d.lang))), nil
+}
+
+// SetAssistant implements Source.
+func (d *Demo) SetAssistant(id string) error {
+	if err := d.ready(id); err != nil {
+		return err
+	}
+	d.change("", func() { d.choose(func(a *api.Assistant) { a.Main = a.ID == id }) })
+	return nil
+}
+
+// PrepareAssistant implements Source: in a scenario it is ready at once.
+func (d *Demo) PrepareAssistant(id string) error {
+	if err := d.ready(id); !errors.Is(err, ErrNotReady) {
+		return err
+	}
+	d.change("", func() {
+		d.choose(func(a *api.Assistant) {
+			if a.ID == id {
+				a.State = api.AssistantReady
+			}
+		})
+	})
+	return nil
+}
+
+// choose edits the assistants. The caller holds the lock.
+func (d *Demo) choose(edit func(*api.Assistant)) {
+	all := slices.Clone(d.view.Assistants)
+	for i := range all {
+		edit(&all[i])
+	}
+	d.view.Assistants = all
 }
 
 // Chats implements Source.
@@ -90,7 +158,7 @@ func (d *Demo) Chats(limit int) ([]api.Chat, error) {
 	out := []api.Chat{}
 	for _, h := range d.chats[:min(limit, len(d.chats))] {
 		if n := len(h.Messages); n > 0 {
-			out = append(out, api.Chat{ID: h.ID, Title: h.Title, Time: h.Messages[n-1].Time, Messages: n, Current: h.ID == d.view.Chat})
+			out = append(out, api.Chat{ID: h.ID, Title: h.Title, Time: h.Messages[n-1].Time, Messages: n, Current: h.ID == d.view.Chat, Assistant: h.Assistant})
 		}
 	}
 	return out, nil
@@ -104,7 +172,7 @@ func (d *Demo) History(chat string) (api.History, error) {
 		return d.chats[i], nil
 	}
 	if d.current.ID != "" && chat == d.current.Chat {
-		return api.History{ID: chat, Title: d.title(chat), Messages: []api.Message{}}, nil
+		return api.History{ID: chat, Title: d.title(chat), Assistant: d.current.Assistant, Messages: []api.Message{}}, nil
 	}
 	return api.History{}, ErrUnknown
 }

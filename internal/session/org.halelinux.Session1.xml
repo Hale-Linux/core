@@ -22,6 +22,8 @@
     <property name="ChatTitle" type="s" access="read"/>
     <!-- The look that the person made (CONTRACTS.md, section 8), as JSON. Empty without one. -->
     <property name="Look" type="s" access="read"/>
+    <!-- Who can answer, as JSON: Memo and the other assistants that it runs. -->
+    <property name="Assistants" type="s" access="read"/>
     <method name="Ask">
       <arg name="text" direction="in" type="s"/>
       <arg name="id" direction="out" type="s"/>
@@ -72,6 +74,18 @@
     </method>
     <method name="DeleteChat">
       <arg name="chat" direction="in" type="s"/>
+    </method>
+    <method name="AskWith">
+      <arg name="assistant" direction="in" type="s"/>
+      <arg name="text" direction="in" type="s"/>
+      <arg name="pictures" direction="in" type="as"/>
+      <arg name="id" direction="out" type="s"/>
+    </method>
+    <method name="SetAssistant">
+      <arg name="id" direction="in" type="s"/>
+    </method>
+    <method name="PrepareAssistant">
+      <arg name="id" direction="in" type="s"/>
     </method>
     <signal name="Answer">
       <arg name="id" type="s"/>

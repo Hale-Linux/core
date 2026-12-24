@@ -52,6 +52,16 @@ var questions = map[string]question{
 	"sys_network_security/sandbox_run": q("kapalı alanda bir komut çalıştırmak", "run a command in a sandbox", "command"),
 }
 
+// By lets another assistant than Memo want what a question says.
+func By(title text.T, name string) text.T {
+	for _, s := range []*string{&title.TR, &title.EN} {
+		if rest, ok := strings.CutPrefix(*s, "Memo "); ok && name != "" {
+			*s = name + " " + rest
+		}
+	}
+	return title
+}
+
 var something = question{title: text.New("Memo bir adım için iznini istiyor", "Memo asks for your permission for one step")}
 
 // notHere stands for what cannot be shown.

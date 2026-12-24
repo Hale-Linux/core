@@ -247,7 +247,7 @@ It is the only thing the desktop talks to.
 
 Properties, with change signals: `State` s (`idle | working | waiting | failed | off`), `Word` s and
 `Detail` s (ready to show, in the session's language), `Step` i, `Steps` i (0: unknown), `Since` x (ms),
-`Ready` b (the assistant answers), `Configured` b (it has a model), `ModelKind` s (`local | key | free`, empty
+`Ready` b (the assistant answers), `Configured` b (it has a model), `ModelKind` s (`local | key | free | other`, empty
 without one), `ModelName` s (as a person knows it), `Pending` i, `Mood` s (`night | day`), `MoodChoice` s
 (`auto | night | day`, what the person chose).
 
@@ -317,7 +317,9 @@ end, with the whole answer, `error` the end, with a sentence that says what did 
 else in this chapter is the same for all.
 
 * Property `Assistants` s, with change signal: `[{"id": "memo | claude-code | codex | …", "name": "Claude", "state": "ready | sign-in | missing", "main": true}]`. `memo` is always
-  first and always there, exactly one is `main`. It is as Memo last said it, also while Memo sleeps; no program is started to find out.
+  first and always there, exactly one is `main`. It is as Memo last said it, also while Memo sleeps; no program is started to find out. Memo is `sign-in` while it has no model of its own.
+  The main one stays in the list as `missing` when Memo does not know it any more.
+* While another one is `main`, `Configured` is true, `ModelKind` is `other` and `ModelName` is its name.
 * `SetAssistant(s id)` chooses the main one: for every new chat, of the field and of the panel, also after a restart. A chat that is there keeps its own, so the next `Ask` begins a
   new chat when the last one belongs to another assistant; the word `devam` still goes on with the last chat and the assistant of that chat. An id that is not in the list is `Unknown`, one that is not
   `ready` is `NotReady`.
@@ -325,7 +327,7 @@ else in this chapter is the same for all.
 * `AskIn` with an empty chat uses the main one. `AskWith(s assistant, s text, as pictures) → s id` begins a new chat with a chosen one and does not change the main one.
   `Chats`, `History` and `Current` have `"assistant": "id"`. A chat never changes its assistant.
 * When the assistant of a chat cannot be used at the moment of asking, the request ends in `error`, with a sentence that says so and what to do. It never goes to another one:
-  what a person writes would reach another company.
+  what a person writes would reach another company. `AskWith` with an assistant that is not `ready` ends the same way. `Retry` asks the assistant that was asked at first.
 * Whatever touches the system goes through Memo's tools to haled and, where needed, to the approval screen. haled refuses a program that another assistant or a command of one started and that asks
   it directly. All that run below `memo.service` get `NotAllowed` for the same methods as Memo, and for `SetAssistant`, `PrepareAssistant` and `AskWith`. A question that an assistant
   asks the person itself comes through `pending` and is answered with `Decide`.

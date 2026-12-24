@@ -20,21 +20,23 @@ const (
 
 // request is one thing a person asked for, from the question to the answer.
 type request struct {
-	id, ask  string
-	chat     string
-	only     bool     // in no other chat
-	paths    []string // of its pictures
-	files    attached
-	began    time.Time
-	ended    time.Time
-	state    string // Working until it ends
-	doing    text.T // when no step runs
-	answer   string
-	steps    []memo.Step
-	question *question
-	stop     func(cause error)
-	over     chan struct{} // closed when nothing happens any more
-	pieces   pieces
+	id, ask   string
+	chat      string
+	only      bool     // in no other chat
+	assistant string   // who answers; empty until that is known
+	name      string   // of that one, for people
+	paths     []string // of its pictures
+	files     attached
+	began     time.Time
+	ended     time.Time
+	state     string // Working until it ends
+	doing     text.T // when no step runs
+	answer    string
+	steps     []memo.Step
+	question  *question
+	stop      func(cause error)
+	over      chan struct{} // closed when nothing happens any more
+	pieces    pieces
 }
 
 // question is something the assistant itself wants to know.
@@ -61,6 +63,7 @@ func (r *request) step(s memo.Step, now time.Time, lang string) (name string, se
 	switch {
 	case s.Ask != "":
 		title, about, clear := words.Question(s.Tool, s.Action, s.Args)
+		title = words.By(title, r.name)
 		r.question = &question{id: s.Ask, step: s.ID, title: title, about: about, clear: clear, asked: now}
 	case hadQuestion:
 		r.question = nil
@@ -106,7 +109,7 @@ func (r *request) current(lang string, waiting []api.Pending) api.Current {
 	if r == nil {
 		return c
 	}
-	c.ID, c.Chat, c.Ask, c.State, c.Answer = r.id, r.chat, r.ask, r.state, r.answer
+	c.ID, c.Chat, c.Assistant, c.Ask, c.State, c.Answer = r.id, r.chat, r.assistant, r.ask, r.state, r.answer
 	for _, s := range r.steps {
 		one := shown(s, lang)
 		if !r.running() {

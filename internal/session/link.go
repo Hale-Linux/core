@@ -34,6 +34,8 @@ type Place struct {
 	// Window opens its window with a chat, or as it was left when chat is empty. A
 	// window that is open already comes to the front with the help of token.
 	Window func(ctx context.Context, chat, token string) error
+	// Prepare opens its window where another assistant is installed or signed in.
+	Prepare func(ctx context.Context, assistant string) error
 }
 
 // Here is the place of the assistant that comes with Hale. bus is the session bus,
@@ -54,22 +56,27 @@ func Here(bus *dbus.Conn, runtime, home, state string) Place {
 		},
 		Wake: func(ctx context.Context) error { return sd.Job(ctx, bus, "StartUnit", "memo.service") },
 		Window: func(ctx context.Context, chat, token string) error {
-			// In a unit with the name Plasma expects, so that it belongs to the app.
-			args := []string{"--user", "--quiet", "--collect", "--slice=app.slice", "--unit=app-com.memo.memo_flutter@" + id.New() + ".service"}
-			if token != "" {
-				args = append(args, "--setenv=XDG_ACTIVATION_TOKEN="+token)
+			if chat == "" {
+				return show(ctx, token)
 			}
-			args = append(args, "--", "memo", "gui")
-			if chat != "" {
-				args = append(args, "--chat="+chat)
-			}
-			out, err := exec.CommandContext(ctx, "systemd-run", args...).CombinedOutput()
-			if err != nil {
-				return fmt.Errorf("open the window: %w: %.200s", err, out)
-			}
-			return nil
+			return show(ctx, token, "--chat="+chat)
 		},
+		Prepare: func(ctx context.Context, assistant string) error { return show(ctx, "", "--assistant="+assistant) },
 	}
+}
+
+// show opens the window of the assistant.
+func show(ctx context.Context, token string, what ...string) error {
+	// In a unit with the name Plasma expects, so that it belongs to the app.
+	args := []string{"--user", "--quiet", "--collect", "--slice=app.slice", "--unit=app-com.memo.memo_flutter@" + id.New() + ".service"}
+	if token != "" {
+		args = append(args, "--setenv=XDG_ACTIVATION_TOKEN="+token)
+	}
+	args = append(append(args, "--", "memo", "gui"), what...)
+	if out, err := exec.CommandContext(ctx, "systemd-run", args...).CombinedOutput(); err != nil {
+		return fmt.Errorf("open the window: %w: %.200s", err, out)
+	}
+	return nil
 }
 
 func there(file string) bool {

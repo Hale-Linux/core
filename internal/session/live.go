@@ -80,9 +80,10 @@ type Live struct {
 	news  chan struct{} // haled did something
 	asked chan struct{} // look what waits for approval
 	talks chan struct{} // the chats changed
+	crew  chan struct{} // look who can answer
 	work  sync.WaitGroup
 	album *album
-	disk  sync.Mutex // for writing down last; comes before mu
+	disk  sync.Mutex // for writing down last and circle; comes before mu
 
 	mu       sync.Mutex
 	over     bool // nothing new begins
@@ -91,6 +92,8 @@ type Live struct {
 	pending  []api.Pending // of this person at haled, newest first
 	req      *request      // the last one, running or not
 	last     talk
+	circle   circle
+	crewed   int64  // Activity.Assistants when circle was read
 	look     string // JSON, or empty
 	mood     string
 	choice   string
@@ -101,12 +104,13 @@ type Live struct {
 
 // NewLive prepares everything. Nothing happens before Run.
 func NewLive(ctx context.Context, p Parts) *Live {
-	l := &Live{Parts: p, ctx: ctx, view: make(chan struct{}, 1), flow: make(chan struct{}, 1), news: make(chan struct{}, 1), asked: make(chan struct{}, 1), talks: make(chan struct{}, 1),
+	l := &Live{Parts: p, ctx: ctx, view: make(chan struct{}, 1), flow: make(chan struct{}, 1), news: make(chan struct{}, 1), asked: make(chan struct{}, 1), talks: make(chan struct{}, 1), crew: make(chan struct{}, 1),
 		album: &album{dir: p.Copies, log: p.Log}, notices: map[string]uint32{}}
-	l.link = newLink(p.Place, p.Log, l.heard, func() { poke(l.view) })
+	l.link = newLink(p.Place, p.Log, l.heard, func() { poke(l.view); poke(l.crew) })
 	l.model, _ = p.Place.known()
 	l.mood, l.choice = p.Looks.Mood()
 	l.look = readLook(p.Design)
+	l.readCircle()
 	l.readTalk()
 	l.untilNew()
 	return l
@@ -116,7 +120,7 @@ func NewLive(ctx context.Context, p Parts) *Live {
 func (l *Live) Run() {
 	var all sync.WaitGroup
 	for _, part := range []func(){
-		func() { l.link.run(l.ctx) }, l.followSettings, l.followSystem, l.followUpdates, l.followLooks, l.followDesign, l.followTalks,
+		func() { l.link.run(l.ctx) }, l.followSettings, l.followSystem, l.followUpdates, l.followLooks, l.followDesign, l.followTalks, l.followAssistants,
 		func() { l.announce(l.view, 0, func() { l.Out.ViewChanged(l.View()) }) },
 		// haled may report many changes within a moment.
 		func() { l.announce(l.flow, 200*time.Millisecond, l.Out.FlowChanged) },
@@ -169,11 +173,15 @@ func (l *Live) change(edit func()) {
 }
 
 func (l *Live) heard(a memo.Activity) {
-	ended := false
+	ended, news := false, false
 	l.change(func() {
 		ended = l.activity.State != a.State && (a.State == "idle" || a.State == "")
 		l.activity = a
+		news, l.crewed = l.crewed != a.Assistants, a.Assistants
 	})
+	if news {
+		poke(l.crew)
+	}
 	if ended { // perhaps somebody wrote in its window
 		poke(l.talks)
 	}
@@ -188,7 +196,12 @@ func (l *Live) View() View {
 	v := View{Ready: answers, Pending: int32(len(l.pending)), Mood: l.mood, MoodChoice: l.choice, Since: l.shown.Since, Look: l.look}
 	if there(l.Place.Setup) {
 		v.Model = l.model
+		if a := l.assistant(l.circle.Main); a.ID != memo.Own {
+			// Whether it can really answer shows when it is asked.
+			v.Model = Model{Configured: true, Kind: "other", Name: a.Name}
+		}
 	}
+	v.Assistants = l.assistants()
 	v.State, v.Detail = l.state(now, answers)
 	if l.req.running() {
 		v.Step = int32(len(l.req.steps))
@@ -222,7 +235,7 @@ func (l *Live) state(now time.Time, answers bool) (state, detail string) {
 		return Failed, text.Clean(r.answer, 300)
 	case !installed && !answers:
 		return Off, words.NotInstalled.In(l.Lang)
-	case !l.model.Configured:
+	case !l.model.Configured && l.circle.Main == memo.Own:
 		return Off, words.NotConfigured.In(l.Lang)
 	}
 	return Idle, words.StartTyping.In(l.Lang)

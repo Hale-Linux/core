@@ -46,20 +46,20 @@ func TestWhy(t *testing.T) {
 		"Konuşma bu modelin bağlam sınırına sığmıyor. Yeni bir sohbet başlat ya da daha geniş bağlamlı bir model seç; Memo normalde bağlam %90'a gelince eski turları kendisi özetler.",
 	} {
 		for _, raw := range []string{s, "⚠️ " + s, "⏱️ " + s} {
-			if got := why(fmt.Errorf("x: %w", &memo.RemoteError{Text: raw}), "tr"); got != s {
+			if got := why(fmt.Errorf("x: %w", &memo.RemoteError{Text: raw}), "tr", "Memo"); got != s {
 				t.Errorf("%q became %q", raw, got)
 			}
 		}
 	}
 	for _, raw := range []string{"", "x", "⚠️ openai: status 401: Incorrect API key provided.", `Post "https://api.example.org/v1": dial tcp: lookup api.example.org: no such host`,
 		"Error calling tool run_command.", "context deadline exceeded", "{\"error\":{\"message\":\"Boom.\"}}", "<html><title>502 Bad Gateway.</title>", "Unexpected EOF."} {
-		if got := why(&memo.RemoteError{Text: raw}, "en"); got != saidError.EN {
+		if got := why(&memo.RemoteError{Text: raw}, "en", "Memo"); got != saidError.EN {
 			t.Errorf("%q became %q", raw, got)
 		}
 	}
 	for err, want := range map[error]string{errStopped: "Stopped", errAsleep: saidAsleep.EN, memo.ErrStranger: saidAsleep.EN, memo.ErrSilent: saidSilent.EN,
 		&memo.StatusError{Code: 500, Text: "x"}: saidNo.EN, errors.New("unexpected EOF"): saidBroken.EN} {
-		if got := why(err, "en"); got != want {
+		if got := why(err, "en", "Claude"); got != want {
 			t.Errorf("%v: %q", err, got)
 		}
 	}

@@ -1,9 +1,11 @@
 package memotest
 
 import (
+	"cmp"
 	"encoding/base64"
 	"encoding/json"
 	"io"
+	"maps"
 	"net/http"
 	"slices"
 	"time"
@@ -64,7 +66,36 @@ func (m *Memo) list(w http.ResponseWriter, _ *http.Request) {
 		if title == "" {
 			title = "New Chat"
 		}
-		all = append(all, map[string]any{"id": chat, "title": title, "updated_at": time.Now().Format("2006-01-02 15:04"), "msg_count": len(m.talks[chat])})
+		all = append(all, map[string]any{"id": chat, "title": title, "updated_at": time.Now().Format("2006-01-02 15:04"), "msg_count": len(m.talks[chat]), "assistant": cmp.Or(m.Who[chat], "memo")})
+	}
+	_ = json.NewEncoder(w).Encode(all)
+}
+
+// Becomes changes the state of another assistant and says that something did.
+func (m *Memo) Becomes(id, state string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.Others[id] = state; state == "" {
+		delete(m.Others, id)
+	}
+	m.news++
+	m.activity = maps.Clone(m.activity)
+	m.activity["assistants"] = m.news
+	close(m.changed)
+	m.changed = make(chan struct{})
+}
+
+func (m *Memo) assistants(w http.ResponseWriter, r *http.Request) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.Old {
+		http.NotFound(w, r)
+		return
+	}
+	all := []map[string]string{{"id": "memo", "name": "Memo", "state": "ready"}}
+	names := map[string]string{"claude-code": "Claude", "codex": "Codex"}
+	for _, id := range slices.Sorted(maps.Keys(m.Others)) {
+		all = append(all, map[string]string{"id": id, "name": cmp.Or(names[id], id), "state": m.Others[id]})
 	}
 	_ = json.NewEncoder(w).Encode(all)
 }

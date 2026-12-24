@@ -7,6 +7,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/Hale-Linux/core/internal/api"
 	"github.com/Hale-Linux/core/internal/memo"
 	"github.com/Hale-Linux/core/internal/text"
 	"github.com/Hale-Linux/core/internal/words"
@@ -80,17 +81,29 @@ var (
 	saidBroken = text.New("Memo yarıda kapandı, yanıt gelmedi. Yeniden dene.", "Memo stopped halfway and there is no answer. Try again.")
 	saidNo     = text.New("Memo isteğini almadı. Birazdan yeniden dene.", "Memo did not take your request. Try again in a moment.")
 	saidGone   = text.New("Bu sohbet artık yok, isteğin iletilmedi. Yeni bir sohbette yeniden sor.", "This chat is gone, so your request was not sent. Ask again in a new chat.")
-	saidError  = text.New("Yanıt gelmedi, Memo’nun kullandığı model hata verdi. Birazdan yeniden dene ya da Memo’da başka bir model seç.",
+	saidSignIn = text.New("%[1]s için oturum açman gerekiyor, isteğin iletilmedi. Memo’nun penceresinde oturum aç ya da başka bir yardımcı seç.",
+		"You need to sign in to %[1]s, so your request was not sent. Sign in in Memo’s window or choose another assistant.")
+	saidMissing = text.New("%[1]s bu bilgisayarda kurulu değil, isteğin iletilmedi. Memo’nun penceresinden kur ya da başka bir yardımcı seç.",
+		"%[1]s is not installed on this computer, so your request was not sent. Install it in Memo’s window or choose another assistant.")
+	saidOther = text.New("Yanıt gelmedi, %[1]s hata verdi. Birazdan yeniden dene ya da başka bir yardımcı seç.",
+		"There is no answer because %[1]s reported an error. Try again in a moment or choose another assistant.")
+	saidError = text.New("Yanıt gelmedi, Memo’nun kullandığı model hata verdi. Birazdan yeniden dene ya da Memo’da başka bir model seç.",
 		"There is no answer because the model Memo uses reported an error. Try again in a moment or choose another model in Memo.")
 )
 
-// why says to a person why there is no answer, in the language of the session.
-func why(err error, lang string) string {
+// why says to a person why there is no answer, in the language of the session. name
+// is who should have answered.
+func why(err error, lang, name string) string {
+	var no *unusable
 	var remote *memo.RemoteError
 	var status *memo.StatusError
 	switch {
 	case errors.Is(err, errStopped):
 		return words.Cancelled.In(lang)
+	case errors.As(err, &no) && no.state == api.AssistantMissing:
+		return saidMissing.With(no.name).In(lang)
+	case errors.As(err, &no):
+		return saidSignIn.With(no.name).In(lang)
 	case errors.Is(err, errAsleep), errors.Is(err, memo.ErrStranger):
 		return saidAsleep.In(lang)
 	case errors.Is(err, memo.ErrNoChat):
@@ -100,6 +113,9 @@ func why(err error, lang string) string {
 	case errors.As(err, &remote):
 		if s := sentence(remote.Text); s != "" {
 			return s
+		}
+		if name != "" && name != "Memo" {
+			return saidOther.With(name).In(lang)
 		}
 		return saidError.In(lang)
 	case errors.As(err, &status):

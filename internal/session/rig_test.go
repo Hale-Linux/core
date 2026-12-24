@@ -121,6 +121,10 @@ func (r *rig) pretend() *Place {
 		Window: func(_ context.Context, chat, token string) error {
 			r.windows = append(r.windows, chat+" "+token)
 			return nil
+		},
+		Prepare: func(_ context.Context, id string) error {
+			r.windows = append(r.windows, "assistant "+id)
+			return nil
 		}}
 }
 

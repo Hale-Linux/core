@@ -24,8 +24,8 @@ func says(t *testing.T, code int, body string) *Client {
 }
 
 func TestChats(t *testing.T) {
-	all, err := says(t, 200, `[{"id":"a","title":"New Chat","updated_at":"2026-12-24 10:05","msg_count":2,"pinned":true},{"id":"b","title":"Pil","updated_at":"?"},{"title":"no id"}]`).Chats(t.Context())
-	if err != nil || len(all) != 2 || all[0] != (Chat{ID: "a", Messages: 2, Changed: time.Date(2026, 12, 24, 10, 5, 0, 0, time.Local)}) || all[1] != (Chat{ID: "b", Title: "Pil"}) {
+	all, err := says(t, 200, `[{"id":"a","title":"New Chat","updated_at":"2026-12-24 10:05","msg_count":2,"pinned":true},{"id":"b","title":"Pil","updated_at":"?","assistant":"codex"},{"title":"no id"}]`).Chats(t.Context())
+	if err != nil || len(all) != 2 || all[0] != (Chat{ID: "a", Assistant: Own, Messages: 2, Changed: time.Date(2026, 12, 24, 10, 5, 0, 0, time.Local)}) || all[1] != (Chat{ID: "b", Title: "Pil", Assistant: "codex"}) {
 		t.Errorf("%+v, %v", all, err)
 	}
 	if all, err := says(t, 200, "null").Chats(t.Context()); err != nil || all != nil {

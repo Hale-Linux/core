@@ -25,12 +25,16 @@ func (l *Live) Ask(ask string) (string, error) {
 		l.talked(func(t *talk) { t.Kept = t.Chat != "" })
 		return "", nil
 	}
-	return l.begin(rest, nil, func() string {
-		if word {
-			return l.last.Chat
+	return l.begin(wish{ask: rest, in: func() (string, string) {
+		if word && l.last.Chat != "" {
+			return l.last.Chat, l.last.Assistant
 		}
-		return l.goesOn()
-	}, false)
+		chat := l.goesOn()
+		if chat != "" {
+			return chat, l.last.Assistant
+		}
+		return "", l.circle.Main
+	}})
 }
 
 // AskIn implements Source.
@@ -38,22 +42,55 @@ func (l *Live) AskIn(chat, ask string, pictures []string) (string, error) {
 	if chat != "" && !chatID.MatchString(chat) {
 		return "", ErrUnknown
 	}
-	if ask = strings.TrimSpace(ask); ask == "" && len(pictures) > 0 {
-		ask = words.LookAtIt.In(l.Lang)
-	}
-	return l.begin(ask, pictures, func() string { return chat }, chat != "")
+	return l.begin(wish{ask: l.about(ask, pictures), pictures: pictures, only: chat != "", in: func() (string, string) {
+		switch chat {
+		case "":
+			return "", l.circle.Main
+		case l.last.Chat:
+			return chat, l.last.Assistant
+		}
+		return chat, ""
+	}})
 }
 
-// begin starts a request. in says in which chat, with the lock held; only is set
-// when no other one will do.
-func (l *Live) begin(ask string, pictures []string, in func() string, only bool) (string, error) {
+// AskWith implements Source.
+func (l *Live) AskWith(assistant, ask string, pictures []string) (string, error) {
+	l.mu.Lock()
+	known := l.assistant(assistant) != nil
+	l.mu.Unlock()
+	if !known {
+		return "", ErrUnknown
+	}
+	return l.begin(wish{ask: l.about(ask, pictures), pictures: pictures, in: func() (string, string) { return "", assistant }})
+}
+
+// about is what a person asks, also when they only show something.
+func (l *Live) about(ask string, pictures []string) string {
+	if ask = strings.TrimSpace(ask); ask == "" && len(pictures) > 0 {
+		return words.LookAtIt.In(l.Lang)
+	}
+	return ask
+}
+
+// wish is a request that has not begun.
+type wish struct {
+	ask      string
+	pictures []string
+	// in says in which chat and who answers there, with the lock held. Without a chat
+	// a new one begins; without an assistant the chat has to tell.
+	in   func() (chat, assistant string)
+	only bool // no other chat will do
+}
+
+// begin starts a request.
+func (l *Live) begin(w wish) (string, error) {
 	switch {
-	case ask == "":
+	case w.ask == "":
 		return "", ErrInvalid
-	case len(ask) > MaxAsk:
+	case len(w.ask) > MaxAsk:
 		return "", ErrTooLong
 	}
-	files, err := attach(pictures)
+	files, err := attach(w.pictures)
 	if err != nil {
 		return "", err
 	}
@@ -67,13 +104,14 @@ func (l *Live) begin(ask string, pictures []string, in func() string, only bool)
 		files.close()
 		return "", ErrBusy
 	}
-	if !l.model.Configured || !there(l.Place.Setup) || l.over {
+	chat, assistant := w.in()
+	if !there(l.Place.Setup) || l.over || !l.model.Configured && (assistant == memo.Own || len(l.circle.Others) == 0) {
 		l.mu.Unlock()
 		files.close()
 		return "", ErrNotReady
 	}
 	ctx, stop := context.WithCancelCause(l.ctx)
-	r := &request{id: id.New(), ask: ask, chat: in(), only: only, paths: pictures, files: files, began: l.Now(), state: Working, doing: doing, stop: stop, over: make(chan struct{})}
+	r := &request{id: id.New(), ask: w.ask, chat: chat, assistant: assistant, only: w.only, paths: w.pictures, files: files, began: l.Now(), state: Working, doing: doing, stop: stop, over: make(chan struct{})}
 	r.pieces.out = func(kind, s string) { l.Out.Answered(r.id, kind, s) }
 	l.req = r
 	l.work.Go(func() { l.do(ctx, r) })
@@ -86,6 +124,7 @@ func (l *Live) do(ctx context.Context, r *request) {
 	defer close(r.over)
 	l.keep(r)
 	answer, err := l.carry(ctx, r)
+	err = l.turnedAway(r, err)
 	r.files.close()
 	if ctx.Err() != nil {
 		err = context.Cause(ctx)
@@ -103,16 +142,19 @@ func (l *Live) carry(ctx context.Context, r *request) (string, error) {
 		return "", err
 	}
 	l.change(func() { r.doing = words.Thinking })
+	if err := l.mayAnswer(ctx, c, r); err != nil {
+		return "", err
+	}
 	if r.chat != "" {
 		l.isIn(r, r.chat)
 		answer, err := c.Send(ctx, r.chat, r.ask, r.files, hearing{l, r})
 		refused := (*memo.StatusError)(nil)
-		if r.only || !errors.As(err, &refused) && !errors.Is(err, memo.ErrNoChat) {
+		if r.only || errors.Is(err, memo.ErrAssistant) || !errors.As(err, &refused) && !errors.Is(err, memo.ErrNoChat) {
 			return answer, err
 		}
-		l.Log.Info("the last chat cannot go on, a new one begins", "error", err)
+		l.Log.Info("the last chat cannot go on, a new one begins with the same assistant", "error", err)
 	}
-	chat, err := c.NewChat(ctx)
+	chat, err := c.NewChat(ctx, r.assistant)
 	if err != nil {
 		return "", err
 	}
@@ -126,7 +168,7 @@ func (l *Live) isIn(r *request, chat string) {
 	l.change(func() { r.chat = chat })
 	l.talked(func(t *talk) {
 		if t.Chat != chat {
-			*t = talk{Chat: chat, Title: text.Clean(r.ask, 60)} // until the assistant finds a better one
+			*t = talk{Chat: chat, Title: text.Clean(r.ask, 60), Assistant: r.assistant} // until the assistant finds a better one
 		}
 		t.Ended, t.Kept = 0, false
 	})
@@ -190,9 +232,9 @@ func (l *Live) finish(r *request, answer string, err error) {
 			r.answer = words.Finished.In(l.Lang)
 		}
 	case errors.Is(err, errStopped):
-		kind, r.state, r.answer = KindError, cancelled, why(err, l.Lang)
+		kind, r.state, r.answer = KindError, cancelled, why(err, l.Lang, r.name)
 	default:
-		kind, r.state, r.answer = KindError, Failed, why(err, l.Lang)
+		kind, r.state, r.answer = KindError, Failed, why(err, l.Lang, r.name)
 	}
 	switch {
 	case r.chat == "" || l.last.Chat != r.chat:
@@ -238,9 +280,14 @@ func (l *Live) keep(r *request) {
 		e.State, e.Detail = api.StateFailed, text.Same(text.Clean(r.answer, 300))
 	}
 	rec := journal.Record{Event: e, Request: &api.Request{Tool: api.ToolAsk, Reason: r.ask}}
-	if len(r.paths) > 0 {
-		rec.Request.Args = map[string]string{"pictures": strings.Join(r.paths, "\n")}
+	args := map[string]string{"assistant": r.assistant}
+	if r.assistant == "" { // then only the chat can tell
+		args["chat"] = r.chat
 	}
+	if len(r.paths) > 0 {
+		args["pictures"] = strings.Join(r.paths, "\n")
+	}
+	rec.Request.Args = args
 	l.mu.Unlock()
 	if err := l.Diary.Put(rec); err != nil {
 		l.Log.Error("the diary of requests cannot be written", "error", err)

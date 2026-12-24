@@ -60,6 +60,12 @@ func (s *stub) History(c string) (api.History, error) { return api.History{}, s.
 func (s *stub) OpenChat(c string) error               { return s.did("open " + c) }
 func (s *stub) DeleteChat(c string) error             { return s.did("delete " + c) }
 
+func (s *stub) AskWith(a, t string, p []string) (string, error) {
+	return "id", s.did("with " + a + " " + t + " " + strings.Join(p, ","))
+}
+func (s *stub) SetAssistant(a string) error     { return s.did("set " + a) }
+func (s *stub) PrepareAssistant(a string) error { return s.did("prepare " + a) }
+
 func (s *stub) did(what string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -135,15 +141,16 @@ func TestMemoCannotAnswerItself(t *testing.T) {
 	}
 	all := func() []string {
 		return []string{call("Decide", "q", true), call("Decide", "q", false), call("Undo", "E"), call("Retry", "E"),
-			call("AskIn", "c", "a", []string{"/p"}), call("Chats", int32(5)), call("History", "c"), call("OpenChat", "c"), call("DeleteChat", "c")}
+			call("AskIn", "c", "a", []string{"/p"}), call("Chats", int32(5)), call("History", "c"), call("OpenChat", "c"), call("DeleteChat", "c"),
+			call("AskWith", "codex", "a", []string{"/p"}), call("SetAssistant", "codex"), call("PrepareAssistant", "codex")}
 	}
 	got, called := all(), src.fails(nil)
-	if !slices.Equal(got, slices.Repeat([]string{"ok"}, 9)) || !slices.Equal(called, []string{"yes q", "no q", "undo E", "retry E", "askin c a /p", "chats 5", "history c", "open c", "delete c"}) {
+	if !slices.Equal(got, slices.Repeat([]string{"ok"}, 12)) || !slices.Equal(called, []string{"yes q", "no q", "undo E", "retry E", "askin c a /p", "chats 5", "history c", "open c", "delete c", "with codex a /p", "set codex", "prepare codex"}) {
 		t.Errorf("a person: %q, called %q", got, called)
 	}
 	isMemo.Store(true)
 	got, called = all(), src.fails(nil)
-	if !slices.Equal(got, append([]string{"NotAllowed", "ok"}, slices.Repeat([]string{"NotAllowed"}, 7)...)) || !slices.Equal(called, []string{"no q"}) {
+	if !slices.Equal(got, append([]string{"NotAllowed", "ok"}, slices.Repeat([]string{"NotAllowed"}, 10)...)) || !slices.Equal(called, []string{"no q"}) {
 		t.Errorf("Memo: %q, called %q", got, called)
 	}
 }

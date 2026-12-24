@@ -47,3 +47,34 @@ func TestDemoChats(t *testing.T) {
 		}
 	}
 }
+
+// The scenario has other assistants too, and one that somebody has to sign in to.
+func TestDemoAssistants(t *testing.T) {
+	s, err := LoadScript("../../demo/story.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Start = ""
+	d := NewDemo(s, "tr", 0, "", &desk{})
+	if err := d.SetAssistant("codex"); !errors.Is(err, ErrNotReady) {
+		t.Errorf("got %v", err)
+	}
+	if err := errors.Join(d.PrepareAssistant("codex"), d.SetAssistant("codex")); err != nil {
+		t.Fatal(err)
+	}
+	if got := drawn(d.View().Assistants); got != "memo ready, claude-code ready, codex ready main" {
+		t.Errorf("got %s", got)
+	}
+	if _, err := d.AskIn("", "bir", nil); err != nil || d.Current().Assistant != "codex" {
+		t.Errorf("%+v, %v", d.Current(), err)
+	}
+	if _, err := d.AskWith("claude-code", "iki", nil); err != nil || d.Current().Assistant != "claude-code" {
+		t.Errorf("%+v, %v", d.Current(), err)
+	}
+	if _, err := d.AskIn("demo-trip", "üç", nil); err != nil || d.Current().Assistant != "memo" {
+		t.Errorf("%+v, %v", d.Current(), err)
+	}
+	if err := d.SetAssistant("nobody"); !errors.Is(err, ErrUnknown) {
+		t.Errorf("got %v", err)
+	}
+}

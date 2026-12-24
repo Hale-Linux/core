@@ -17,10 +17,11 @@ import (
 // talk is the chat of the last request. It outlives the service, so that one can
 // go on with it the next day.
 type talk struct {
-	Chat  string `json:"chat"`
-	Title string `json:"title"`
-	Ended int64  `json:"ended"`          // ms; 0 when nobody knows
-	Kept  bool   `json:"kept,omitempty"` // the next question goes on here, however late it comes
+	Chat      string `json:"chat"`
+	Title     string `json:"title"`
+	Assistant string `json:"assistant"`
+	Ended     int64  `json:"ended"`          // ms; 0 when nobody knows
+	Kept      bool   `json:"kept,omitempty"` // the next question goes on here, however late it comes
 }
 
 // chatID is how the assistant names its chats. They go into addresses and into the
@@ -36,6 +37,9 @@ func (l *Live) readTalk() {
 		return
 	}
 	t.Title = text.Clean(t.Title, titleLength)
+	if !assistantID.MatchString(t.Assistant) { // from before there were others
+		t.Assistant = memo.Own
+	}
 	l.last = t
 }
 
@@ -75,6 +79,9 @@ func (l *Live) keepTalk() {
 func (l *Live) goesOn() string {
 	if l.req.running() {
 		return l.req.chat
+	}
+	if l.last.Assistant != l.circle.Main && !l.last.Kept {
+		return "" // a chat never changes who answers
 	}
 	// By the clock on the wall: a laptop that was closed in between was not used.
 	since := l.Now().Round(0).Sub(time.UnixMilli(l.last.Ended))
@@ -137,8 +144,11 @@ func (l *Live) learn(all []memo.Chat) {
 		switch {
 		case i < 0: // somebody has deleted it
 			*t = talk{}
-		case all[i].Title != "":
-			t.Title = text.Clean(all[i].Title, titleLength)
+		default:
+			t.Assistant = all[i].Assistant
+			if all[i].Title != "" {
+				t.Title = text.Clean(all[i].Title, titleLength)
+			}
 		}
 	})
 }

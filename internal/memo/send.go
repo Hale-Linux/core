@@ -59,6 +59,7 @@ type chunk struct {
 	Done     bool   `json:"done"`
 	Error    string `json:"error"`
 	Reason   string `json:"finish_reason"`
+	Code     string `json:"error_code"`
 }
 
 type event struct {
@@ -101,7 +102,7 @@ func (c *Client) Send(ctx context.Context, chat, message string, pictures []File
 			err = fmt.Errorf("%w (and it may go on: %w)", err, stopErr)
 		}
 	}
-	return "", missing(err, chat)
+	return "", missing(refused(err), chat)
 }
 
 // reading is one answer on its way. The assistant sends the answer up to three
@@ -121,6 +122,8 @@ func (r *reading) hear(raw []byte) error {
 		return nil // not one of ours
 	}
 	switch {
+	case unusable(c.Code):
+		return errors.Join(ErrAssistant, &RemoteError{c.Error})
 	case c.Error != "":
 		return &RemoteError{c.Error}
 	case c.Reason == "agent_event":

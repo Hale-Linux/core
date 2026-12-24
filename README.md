@@ -32,5 +32,5 @@ a model that only pretends:
 `--at waiting` jumps to a moment of the story and stays there, `--lang en` changes the language,
 `--speed 3` makes it faster. The moments in `story.json` are `idle`, `working`, `listening`,
 `waiting`, `answered` and `done`; `failed.json` has `failed`; `off.json` shows a computer whose
-assistant is not set up. `story.json` also has two older chats for the side panel; what is asked in one
+assistant is not set up. `story.json` also has other assistants beside Memo and two older chats for the side panel; what is asked in one
 of them plays the story there.

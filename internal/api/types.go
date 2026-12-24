@@ -205,22 +205,39 @@ type Waiting struct {
 
 // Current is the running or the last request of a session.
 type Current struct {
-	ID      string   `json:"id"`
-	Chat    string   `json:"chat"` // empty until there is one
-	Ask     string   `json:"ask"`
-	State   string   `json:"state"` // working, waiting, done, failed, cancelled
-	Answer  string   `json:"answer"`
-	Steps   []Step   `json:"steps"`
-	Pending *Waiting `json:"pending"`
+	ID        string   `json:"id"`
+	Chat      string   `json:"chat"`      // empty until there is one
+	Assistant string   `json:"assistant"` // who answers; empty until that is known
+	Ask       string   `json:"ask"`
+	State     string   `json:"state"` // working, waiting, done, failed, cancelled
+	Answer    string   `json:"answer"`
+	Steps     []Step   `json:"steps"`
+	Pending   *Waiting `json:"pending"`
 }
+
+// Assistant is one that the person can talk to.
+type Assistant struct {
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	State string `json:"state"`
+	Main  bool   `json:"main"` // answers in every new chat
+}
+
+// States of an assistant.
+const (
+	AssistantReady   = "ready"
+	AssistantSignIn  = "sign-in"
+	AssistantMissing = "missing"
+)
 
 // Chat is one entry of the list of chats.
 type Chat struct {
-	ID       string `json:"id"`
-	Title    string `json:"title"`
-	Time     int64  `json:"time"`
-	Messages int    `json:"messages"`
-	Current  bool   `json:"current"` // the next question of the field goes on here
+	ID        string `json:"id"`
+	Title     string `json:"title"`
+	Time      int64  `json:"time"`
+	Messages  int    `json:"messages"`
+	Current   bool   `json:"current"` // the next question of the field goes on here
+	Assistant string `json:"assistant"`
 }
 
 // Who said a message of a chat.
@@ -231,9 +248,10 @@ const (
 
 // History is what was said in a chat.
 type History struct {
-	ID       string    `json:"id"`
-	Title    string    `json:"title"`
-	Messages []Message `json:"messages"`
+	ID        string    `json:"id"`
+	Title     string    `json:"title"`
+	Assistant string    `json:"assistant"`
+	Messages  []Message `json:"messages"`
 }
 
 // Message is one of them.

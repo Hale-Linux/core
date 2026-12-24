@@ -21,10 +21,10 @@ const (
 	chatLimit = 22 * time.Second
 )
 
-// assistant returns the assistant for a look at its chats, and starts it if it has to.
-func (l *Live) assistant(ctx context.Context) (*memo.Client, error) {
+// awake returns Memo for a look at what it has, and starts it if it has to.
+func (l *Live) awake(ctx context.Context) (*memo.Client, error) {
 	l.mu.Lock()
-	usable := l.model.Configured && !l.over
+	usable := !l.over && (l.model.Configured || len(l.circle.Others) > 0) // it runs others without a model of its own
 	l.mu.Unlock()
 	if !usable || !there(l.Place.Setup) {
 		return nil, ErrNotReady
@@ -40,7 +40,7 @@ func (l *Live) assistant(ctx context.Context) (*memo.Client, error) {
 func (l *Live) Chats(limit int) ([]api.Chat, error) {
 	ctx, cancel := context.WithTimeout(l.ctx, chatLimit)
 	defer cancel()
-	c, err := l.assistant(ctx)
+	c, err := l.awake(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -56,7 +56,7 @@ func (l *Live) Chats(limit int) ([]api.Chat, error) {
 	slices.SortStableFunc(all, func(a, b memo.Chat) int { return b.Changed.Compare(a.Changed) })
 	out := []api.Chat{}
 	for _, c := range all[:min(limit, len(all))] {
-		out = append(out, api.Chat{ID: c.ID, Title: l.title(c.Title), Time: unixMilli(c.Changed), Messages: c.Messages, Current: c.ID == current})
+		out = append(out, api.Chat{ID: c.ID, Title: l.title(c.Title), Time: unixMilli(c.Changed), Messages: c.Messages, Current: c.ID == current, Assistant: c.Assistant})
 	}
 	return out, nil
 }
@@ -82,7 +82,7 @@ func (l *Live) History(chat string) (api.History, error) {
 	}
 	ctx, cancel := context.WithTimeout(l.ctx, chatLimit)
 	defer cancel()
-	c, err := l.assistant(ctx)
+	c, err := l.awake(ctx)
 	if err != nil {
 		return api.History{}, err
 	}
@@ -91,10 +91,10 @@ func (l *Live) History(chat string) (api.History, error) {
 	if err != nil {
 		return api.History{}, gone(err)
 	}
-	h := api.History{ID: chat, Title: l.title(""), Messages: []api.Message{}}
+	h := api.History{ID: chat, Title: l.title(""), Assistant: memo.Own, Messages: []api.Message{}}
 	if all, err := c.Chats(ctx); err == nil {
 		if i := slices.IndexFunc(all, func(c memo.Chat) bool { return c.ID == chat }); i >= 0 {
-			h.Title = l.title(all[i].Title)
+			h.Title, h.Assistant = l.title(all[i].Title), all[i].Assistant
 		}
 	}
 	said = l.settled(chat, said)
@@ -156,7 +156,7 @@ func (l *Live) DeleteChat(chat string) error {
 	}
 	ctx, cancel := context.WithTimeout(l.ctx, chatLimit)
 	defer cancel()
-	c, err := l.assistant(ctx)
+	c, err := l.awake(ctx)
 	if err != nil {
 		return err
 	}

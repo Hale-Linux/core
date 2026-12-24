@@ -54,15 +54,17 @@ type View struct {
 	Chat       string // where the next question goes on
 	ChatTitle  string
 	Look       string // JSON
+	Assistants []api.Assistant
 }
 
 func (v View) properties(lang string) map[string]any {
+	all, _ := json.Marshal(v.Assistants)
 	return map[string]any{
 		"State": v.State, "Word": words.State(v.State).In(lang), "Detail": busText(v.Detail),
 		"Step": v.Step, "Steps": v.Steps, "Since": v.Since, "Ready": v.Ready,
 		"Configured": v.Model.Configured, "ModelKind": v.Model.Kind, "ModelName": v.Model.Name,
 		"Pending": v.Pending, "Mood": v.Mood, "MoodChoice": v.MoodChoice,
-		"Chat": v.Chat, "ChatTitle": busText(v.ChatTitle), "Look": v.Look,
+		"Chat": v.Chat, "ChatTitle": busText(v.ChatTitle), "Look": v.Look, "Assistants": busText(string(all)),
 	}
 }
 
@@ -84,6 +86,9 @@ type Source interface {
 	History(chat string) (api.History, error)
 	OpenChat(chat string) error
 	DeleteChat(chat string) error
+	AskWith(assistant, text string, pictures []string) (string, error)
+	SetAssistant(id string) error
+	PrepareAssistant(id string) error
 }
 
 // Listener hears about changes of a Source. All methods may be called from any

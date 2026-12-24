@@ -65,7 +65,7 @@ func TestKey(t *testing.T) {
 	try := func(name string, works bool, want ...string) {
 		t.Helper()
 		heard = nil
-		_, err := c.NewChat(t.Context())
+		_, err := c.NewChat(t.Context(), Own)
 		for i := range want {
 			want[i] = strings.TrimSpace(want[i]) + ` {"activate":false}`
 			if !strings.HasPrefix(want[i], "Bearer") {
@@ -229,10 +229,10 @@ func TestFollowAndCalls(t *testing.T) {
 	if len(heard) != 2 || heard[1] != (Activity{State: "tool", Tool: "web_search"}) {
 		t.Errorf("heard %+v", heard)
 	}
-	if id, err := server(t, "/api/chats/new", `{"id":"abc"}`).NewChat(t.Context()); id != "abc" || err != nil {
+	if id, err := server(t, "/api/chats/new", `{"id":"abc"}`).NewChat(t.Context(), Own); id != "abc" || err != nil {
 		t.Errorf("%q, %v", id, err)
 	}
-	if _, err := server(t, "/api/chats/new", `{}`).NewChat(t.Context()); err == nil {
+	if _, err := server(t, "/api/chats/new", `{}`).NewChat(t.Context(), Own); err == nil {
 		t.Error("a chat without a name")
 	}
 	refused := (*StatusError)(nil)

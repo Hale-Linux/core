@@ -52,3 +52,28 @@ func (m methods) DeleteChat(sender dbus.Sender, chat string) *dbus.Error {
 	}
 	return m.fail(m.src.DeleteChat(chat))
 }
+
+func (m methods) AskWith(sender dbus.Sender, assistant, text string, pictures []string) (string, *dbus.Error) {
+	if err := m.byPerson(sender); err != nil {
+		return "", m.fail(err)
+	}
+	if len(text) > MaxAsk {
+		return "", m.fail(ErrTooLong)
+	}
+	id, err := m.src.AskWith(assistant, text, pictures)
+	return id, m.fail(err)
+}
+
+func (m methods) SetAssistant(sender dbus.Sender, id string) *dbus.Error {
+	if err := m.byPerson(sender); err != nil {
+		return m.fail(err)
+	}
+	return m.fail(m.src.SetAssistant(id))
+}
+
+func (m methods) PrepareAssistant(sender dbus.Sender, id string) *dbus.Error {
+	if err := m.byPerson(sender); err != nil {
+		return m.fail(err)
+	}
+	return m.fail(m.src.PrepareAssistant(id))
+}

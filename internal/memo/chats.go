@@ -1,6 +1,7 @@
 package memo
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -14,10 +15,11 @@ import (
 
 // Chat is one conversation with the assistant.
 type Chat struct {
-	ID       string
-	Title    string // empty as long as it has no name of its own
-	Messages int
-	Changed  time.Time // to the minute
+	ID        string
+	Title     string // empty as long as it has no name of its own
+	Assistant string // who answers in it
+	Messages  int
+	Changed   time.Time // to the minute
 }
 
 // Said is a message of a chat.
@@ -88,10 +90,11 @@ func (c *Client) Chats(ctx context.Context) ([]Chat, error) {
 	var all []Chat
 	err := c.list(ctx, "/api/chats", maxChats, func(d *json.Decoder) error {
 		var one struct {
-			ID       string `json:"id"`
-			Title    string `json:"title"`
-			Updated  string `json:"updated_at"`
-			Messages int    `json:"msg_count"`
+			ID        string `json:"id"`
+			Title     string `json:"title"`
+			Updated   string `json:"updated_at"`
+			Messages  int    `json:"msg_count"`
+			Assistant string `json:"assistant"`
 		}
 		if err := d.Decode(&one); err != nil {
 			return err
@@ -101,7 +104,7 @@ func (c *Client) Chats(ctx context.Context) ([]Chat, error) {
 		}
 		at, _ := time.ParseInLocation("2006-01-02 15:04", one.Updated, time.Local)
 		if one.ID != "" {
-			all = append(all, Chat{ID: one.ID, Title: one.Title, Messages: one.Messages, Changed: at})
+			all = append(all, Chat{ID: one.ID, Title: one.Title, Assistant: cmp.Or(one.Assistant, Own), Messages: one.Messages, Changed: at})
 		}
 		return nil
 	})
