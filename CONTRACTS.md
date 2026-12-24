@@ -320,9 +320,22 @@ does not send any about these.
  "disk": {"mode": "erase | alongside", "path": "/dev/vda", "start": 0, "size": 0, "encrypt": false, "passphrase": ""},
  "user": {"name": "deniz", "full_name": "Deniz Kaya", "password": "…", "autologin": false},
  "hostname": "hale", "apps": ["org.mozilla.firefox"],
- "memo": {"mode": "free | key | local | later", "provider": "", "api_key": "", "model": ""},
+ "memo": {"mode": "free | key | subscription | local | agents | later", "provider": "", "api_key": "", "model": "",
+          "service": "", "agents": [], "state": {}},
  "image": {"source": "docker://ghcr.io/hale-linux/hale:45", "target": "ghcr.io/hale-linux/hale:45", "insecure": false}}
 ```
+
+`memo` goes to `/usr/lib/memo/setup` as it is; the choices and ids are in its `setup.json`.
+
+* `service` belongs to `subscription`. `agents` may come with every mode, be empty or be missing.
+* `state` is the content of the `sign-in.json` that `setup login` leaves when somebody signed in during the
+  installation. Without it the person is led to the sign-in page after the first login. It is as secret as
+  a password: `check` and `run` never print or log it, and it is on disk only in the file of chapter 6,
+  which the first start deletes.
+* `setup login --service ID --state DIR` and what it prints: the README of `memo-package`. `DIR` is in `/run`,
+  mode 0700. A service with `"during_install": false` is not offered there.
+* `/usr/libexec/hale/hale-memo-update --root DIR` in the new system fetches the newest Memo. It ends with 0
+  when it kept the one of the image; that is no error of the installation.
 
 ## 6. First start
 
