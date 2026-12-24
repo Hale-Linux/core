@@ -35,6 +35,7 @@ type Plan struct {
 	Timezone string   `json:"timezone"`
 	Keyboard Keyboard `json:"keyboard"`
 	User     User     `json:"user"`
+	Look     string   `json:"look,omitempty"` // auto, night, day
 	Hostname string   `json:"hostname"`
 	Apps     []string `json:"apps"`
 	// Memo is handed to the setup of the assistant as it is.
@@ -53,6 +54,7 @@ type User struct {
 	FullName     string `json:"full_name"`
 	PasswordHash string `json:"password_hash,omitempty"`
 	Autologin    bool   `json:"autologin"`
+	Picture      string `json:"picture,omitempty"` // one of those that come with Hale
 }
 
 func read(root string) (*Plan, error) {
@@ -117,6 +119,12 @@ func (p *Plan) mend(root string) []string {
 	replace("language", p.Language == "tr" || p.Language == "en", func() { p.Language = "en" })
 	replace("locale", locale(root, p.Locale), func() { p.Locale = localeOf(p.Language) })
 	replace("timezone", zone(root, p.Timezone), func() { p.Timezone = "" })
+	if p.Look == "" { // from an installer that did not ask; it was dark
+		p.Look = night
+	}
+	replace("look", p.Look == night || p.Look == day || p.Look == auto, func() { p.Look = night })
+	pic := &p.User.Picture
+	replace("user.picture", len(*pic) <= 64 && only(*pic, "abcdefghijklmnopqrstuvwxyz0123456789_-"), func() { *pic = "" })
 	replace("hostname", hostname(p.Hostname), func() { p.Hostname = "hale" })
 	k := &p.Keyboard
 	replace("keyboard.layout", layout(root, k.Layout), func() {

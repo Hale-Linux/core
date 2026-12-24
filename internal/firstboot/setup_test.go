@@ -159,7 +159,7 @@ func (c *pc) tree() map[string]string {
 // The power goes out before every single change, once and twice in a row. The
 // next start must end in the same place, and nothing may be left lying around.
 func TestPowerCuts(t *testing.T) {
-	whole := newPC(t, plan)
+	whole := chosen(t)
 	if err, _ := whole.start(); err != nil {
 		t.Fatal(err)
 	}
@@ -172,9 +172,16 @@ func TestPowerCuts(t *testing.T) {
 	}
 }
 
+// chosen is a computer whose person chose everything there is.
+func chosen(t *testing.T) *pc {
+	c := newPC(t, with(`"look":"day",`, `"picture":"tutulma",`))
+	c.put("usr/share/hale/avatars/tutulma.png", avatar(t, 64))
+	return c
+}
+
 func cutAt(t *testing.T, first int, want map[string]string) {
 	for _, second := range []int{-1, 0, 1, 3, 7} {
-		c := newPC(t, plan)
+		c := chosen(t)
 		c.cutAt = first
 		if err, cut := c.start(); err != nil || !cut {
 			t.Fatalf("step %d: %v, %v", first, err, cut)

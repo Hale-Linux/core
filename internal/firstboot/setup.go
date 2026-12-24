@@ -95,6 +95,7 @@ func (s *Setup) Do(ctx context.Context) error {
 	// written to the log, and nothing keeps the login screen away.
 	s.say(ctx, saySettings)
 	s.settings(ctx)
+	s.try("picture", s.picture())
 	s.login()
 	if len(p.Memo) > 0 {
 		s.say(ctx, sayMemo)
