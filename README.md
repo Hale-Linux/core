@@ -34,3 +34,7 @@ a model that only pretends:
 `waiting`, `answered` and `done`; `failed.json` has `failed`; `off.json` shows a computer whose
 assistant is not set up. `story.json` also has other assistants beside Memo and two older chats for the side panel; what is asked in one
 of them plays the story there.
+
+## Licence
+
+GPL-3.0-or-later, see `LICENSE`.
