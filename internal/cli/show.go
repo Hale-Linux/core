@@ -188,7 +188,7 @@ func (a *App) log(ctx context.Context, args []string) error {
 		fmt.Fprintf(a.Out, "%s  %-8s %-7s %s.%s  %s\n", time.UnixMilli(e.Time).Format("2006-01-02 15:04:05"), e.State, e.Actor, e.Tool, e.Action, a.dim(e.ID))
 		fmt.Fprintf(a.Out, "    %s\n", strings.TrimSuffix(e.Title.In(a.Lang)+". "+e.Detail.In(a.Lang), ". "))
 		if e.Asked != nil {
-			fmt.Fprintf(a.Out, "    %s %s\n", a.in("Kim istedi:", "Asked by:"), strings.TrimSpace(e.Asked.Who+" "+e.Asked.Path))
+			fmt.Fprintf(a.Out, "    %s %s\n", a.in("Kim istedi:", "Asked by:"), who(*e.Asked))
 		}
 		if e.Reason != "" {
 			fmt.Fprintf(a.Out, "    %s %q\n", a.in("Gerekçe:", "Reason:"), e.Reason)
@@ -240,4 +240,12 @@ func (a *App) reachable(err error) error {
 		return say("Memo’ya ulaşılamadı, oturum hizmeti çalışmıyor.", "Memo cannot be reached, the session service is not running.")
 	}
 	return err
+}
+
+// who names the one that asked.
+func who(a api.Asker) string {
+	if a.Assistant != "" {
+		return a.Assistant + " (" + a.Who + ")"
+	}
+	return strings.TrimSpace(a.Who + " " + a.Path)
 }

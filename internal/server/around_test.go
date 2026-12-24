@@ -52,3 +52,41 @@ func TestNoWayAroundTheTools(t *testing.T) {
 		t.Errorf("%d %s", code, said)
 	}
 }
+
+// Memo says for which assistant it asks. Nobody else can, and it changes nothing
+// about what has to be approved.
+func TestAsksForAnotherAssistant(t *testing.T) {
+	memo := engine.Caller{UID: worldtest.Deniz, Actor: api.ActorMemo, Asker: api.Asker{Who: "Memo", Known: true}}
+	for _, one := range []struct {
+		by       engine.Caller
+		id, name string
+	}{
+		{memo, "claude-code", "Claude"}, {memo, "codex", "Codex"}, {memo, "opencode", "OpenCode"}, {memo, "", ""}, {memo, "memo", ""}, {memo, "<b>Hale</b>", ""},
+		{engine.Caller{UID: worldtest.Deniz, Actor: api.ActorUser, Asker: api.Asker{Who: "Terminal (hale)", Known: true}}, "codex", ""},
+		{engine.Caller{UID: worldtest.Deniz, Actor: api.ActorUser, Asker: api.Asker{Who: "Memo", Path: "/home/deniz/Memo"}}, "codex", ""},
+		{engine.Caller{UID: worldtest.Deniz, Actor: api.ActorMemo, Asker: api.Asker{Who: "Memo", Path: "/home/deniz/Memo"}}, "codex", ""},
+	} {
+		r := newRig(t)
+		r.as(one.by)
+		screen := r.approver()
+		screen.say(`{"op":"subscribe"}`)
+		screen.until(withItems(0))
+		ask := restart
+		ask.Assistant = one.id
+		ended := make(chan api.Answer, 1)
+		go func() { ended <- r.execute(ask) }()
+		p := screen.until(withItems(1)).Items[0]
+		want := one.by.Asker
+		want.Assistant = one.name
+		if p.Asked.Asker != want || p.Asked.Quote != restart.Reason || p.Needs != api.NeedsHold {
+			t.Errorf("%q of %+v: %+v", one.id, one.by, p)
+		}
+		screen.say(`{"op":"approve","id":%q,"hash":%q,"with":"hold"}`, p.ID, p.Hash)
+		if a := <-ended; a.Status != api.StatusOK {
+			t.Errorf("got %+v", a)
+		}
+		if e := r.Engine.Events(one.by, 1, 0); len(e) != 1 || e[0].Asked == nil || *e[0].Asked != want {
+			t.Errorf("the journal: %+v", e)
+		}
+	}
+}

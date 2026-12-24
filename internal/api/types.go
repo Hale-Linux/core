@@ -26,6 +26,8 @@ type Request struct {
 	Approved bool `json:"approved,omitempty"`
 	// Reason says why, in the words of the caller.
 	Reason string `json:"reason,omitempty"`
+	// Assistant is the id of the one that Memo asks for. Only Memo itself is believed.
+	Assistant string `json:"assistant,omitempty"`
 }
 
 // Status values of an Answer.
@@ -165,6 +167,9 @@ type Asker struct {
 	// file, and Path says of which one.
 	Known bool   `json:"known"`
 	Path  string `json:"path"`
+	// Assistant is the name of the one that Memo asks for, in the words of Memo. It is
+	// empty for Memo itself. Nothing is decided because of it.
+	Assistant string `json:"assistant,omitempty"`
 }
 
 // Locked stands for the requests of a person whose screen is locked.

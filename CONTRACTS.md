@@ -94,7 +94,7 @@ The mode can be lowered by anyone in the session at once. Raising it is itself a
   or `critical`, whatever the table says.
 * Only administrators (group `wheel`) can ask for `system` and `critical` actions, read the logs of the
   system and install or remove applications. Others get `denied`.
-* `actor` and `asked` are what haled finds out by itself, never what a caller says. `actor` is `memo` also
+* `actor` and `asked` are what haled finds out by itself, never what a caller says, except for `asked.assistant` (3.4). `actor` is `memo` also
   for a command that the assistant runs (everything in `memo.service` and `memo.slice`).
 * At most 5 requests wait per person, for 5 minutes each. A changed request is a new one. What was refused
   is not asked again for a minute, whoever asks: the assistant, a terminal or the desktop.
@@ -211,6 +211,9 @@ Who asks:
   403 on the socket, `NotAllowed` on the bus for everything that acts. It has the tools of Memo to ask with. An app with a desktop
   entry that Memo has opened still asks in its own name. This is no wall between programs of one person, so nothing is approved
   because of who asks.
+* `assistant` is there when Memo asks for another assistant that it runs: its name, such as `Claude`. The screen then says "Claude istiyor, Memo üzerinden" /
+  "Claude asks, through Memo". Memo says so with `"assistant": "claude-code | codex | opencode"` in the body of `execute`, `rollback` and `mode`; from any other
+  program it is ignored, an id that haled does not know counts as Memo, and nothing is decided because of it.
 * `account` is the login name of the person, sent only while more than one person is logged in.
 * `quote` is the reason that the program gave, and the screens call it that: "Memo'nun verdiği gerekçe" / "The
   reason Memo gave", for others "Programın verdiği gerekçe" / "The reason the program gave". It is never shown

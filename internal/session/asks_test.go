@@ -169,13 +169,14 @@ func TestApproval(t *testing.T) {
 	r.haled.asks("P5", "~/Memo", "", deniz)
 	r.haled.asks("P7", "~/Hale", "", deniz) // must not keep quiet about itself
 	r.haled.asks("P8", "Hale Merkezi", "", deniz)
+	r.haled.asks("P9", "Memo/Claude", "", deniz) // Memo, for Claude
 	const about = " onayını bekliyor | Bluetooth yeniden başlatılacak | Onay ekranını aç, Vazgeç"
-	want := []string{"Bir program" + about, "Bir program" + about, "Hale Merkezi" + about, "Memo" + about}
+	want := []string{"Bir program" + about, "Bir program" + about, "Claude" + about, "Hale Merkezi" + about, "Memo" + about}
 	r.soon("messages", func() bool { return slices.Equal(r.board.all(), want) })
 	r.board.choose("open")
 	r.soon("the screen opens", func() bool { return strings.HasSuffix(r.haled.called(), "show") })
 	r.board.choose("no")
-	for _, id := range []string{"P3", "P4", "P5", "P7", "P8"} {
+	for _, id := range []string{"P3", "P4", "P5", "P7", "P8", "P9"} {
 		r.haled.settle(id)
 	}
 	r.soon("the messages go", func() bool { return len(r.board.all()) == 0 })

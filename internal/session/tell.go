@@ -95,6 +95,9 @@ func (l *Live) tellPending(p api.Pending) {
 	title := waitsOther
 	if fromMemo(p) {
 		title = waitsMemo
+		if name := text.Clean(p.Asked.Assistant, nameLength); name != "" {
+			title = waitsKnown.With(name)
+		}
 	} else if p.Asked.Known {
 		title = waitsKnown.With(p.Asked.Who)
 	}

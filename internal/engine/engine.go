@@ -35,6 +35,18 @@ type Caller struct {
 	Around bool
 }
 
+// assistants are those that Memo can run, by their id.
+var assistants = map[string]string{"claude-code": "Claude", "codex": "Codex", "opencode": "OpenCode"}
+
+// For returns the caller with the name of the assistant that it asks for. Only Memo
+// is believed; an assistant that is not known counts as Memo.
+func (c Caller) For(assistant string) Caller {
+	if c.Actor == api.ActorMemo && c.Asker.Known && c.Asker.Who == "Memo" {
+		c.Asker.Assistant = assistants[assistant]
+	}
+	return c
+}
+
 // Seats knows who sits at the computer.
 type Seats interface {
 	// Present reports whether a person has an active session on this computer.

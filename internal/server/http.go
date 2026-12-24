@@ -49,23 +49,25 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("POST /v1/execute", func(w http.ResponseWriter, r *http.Request) {
 		var req api.Request
 		s.decide(w, r, &req, func(ctx context.Context, by engine.Caller) (api.Answer, error) {
-			return s.Engine.Submit(ctx, by, req, engine.Wait{Hold: s.Engine.Times.Hold})
+			return s.Engine.Submit(ctx, by.For(req.Assistant), req, engine.Wait{Hold: s.Engine.Times.Hold})
 		})
 	})
 	mux.HandleFunc("POST /v1/rollback", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
-			ID string `json:"snapshot_id"`
+			ID        string `json:"snapshot_id"`
+			Assistant string `json:"assistant"`
 		}
 		s.decide(w, r, &req, func(ctx context.Context, by engine.Caller) (api.Answer, error) {
-			return s.Engine.Undo(ctx, by, req.ID, engine.Wait{Hold: s.Engine.Times.Hold})
+			return s.Engine.Undo(ctx, by.For(req.Assistant), req.ID, engine.Wait{Hold: s.Engine.Times.Hold})
 		})
 	})
 	mux.HandleFunc("POST /v1/mode", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
-			Mode string `json:"mode"`
+			Mode      string `json:"mode"`
+			Assistant string `json:"assistant"`
 		}
 		s.decide(w, r, &req, func(ctx context.Context, by engine.Caller) (api.Answer, error) {
-			return s.Engine.SetMode(ctx, by, req.Mode, engine.Wait{Hold: s.Engine.Times.Hold})
+			return s.Engine.SetMode(ctx, by.For(req.Assistant), req.Mode, engine.Wait{Hold: s.Engine.Times.Hold})
 		})
 	})
 	return mux

@@ -308,6 +308,9 @@ func (h *haled) does(e api.Event) {
 // with a tilde.
 func (h *haled) asks(id, who, reason string, uid uint32) {
 	asker := api.Asker{Who: strings.TrimPrefix(who, "~/"), Known: !strings.HasPrefix(who, "~/")}
+	if who, assistant, ok := strings.Cut(asker.Who, "/"); ok {
+		asker.Who, asker.Assistant = who, assistant
+	}
 	if !asker.Known {
 		asker.Path = "/home/deniz/" + asker.Who
 	}

@@ -161,7 +161,7 @@ func (m methods) Execute(sender dbus.Sender, request string) (string, *dbus.Erro
 		if err := json.Unmarshal([]byte(request), &req); len(request) > maxBody || err != nil {
 			return api.Answer{}, fmt.Errorf("%w: not a request", action.ErrBadRequest)
 		}
-		return m.bus.server.Engine.Submit(ctx, by, req, busWait)
+		return m.bus.server.Engine.Submit(ctx, by.For(req.Assistant), req, busWait)
 	})
 }
 
