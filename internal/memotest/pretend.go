@@ -47,7 +47,9 @@ type Memo struct {
 	// Others are the assistants besides itself, "id" to state; Who answers in which chat.
 	Others map[string]string
 	Who    map[string]string
-	news   int
+	// Through is the other assistant that it thinks with itself.
+	Through string
+	news    int
 	// Slip is an assistant that says it is ready and then is not.
 	Slip string
 }
@@ -201,6 +203,9 @@ func (m *Memo) newChat(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintf(w, `{"error":"Claude bu bilgisayarda kullanılamıyor.","error_code":%q}`, code)
 		return
 	}
+	if who == "" {
+		who = m.Through
+	}
 	m.chats++
 	chat := fmt.Sprintf("chat%d", m.chats)
 	if who != "" {
@@ -223,7 +228,7 @@ func (m *Memo) send(w http.ResponseWriter, r *http.Request) {
 	refuse, play := m.Refuse, m.Play
 	m.Refuse = false
 	_, known := m.talks[chat]
-	away := m.Who[chat] != "" && m.Others[m.Who[chat]] != "ready"
+	away := m.Others["memo"] == "sign-in" && m.Who[chat] == "" || m.Who[chat] != "" && m.Others[m.Who[chat]] != "ready"
 	m.Sent = append(m.Sent, chat+": "+b["message"])
 	m.mu.Unlock()
 	switch {
@@ -235,7 +240,11 @@ func (m *Memo) send(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if away {
-		event(w, map[string]any{"error": "no", "error_code": "assistant_not_ready", "done": true})
+		said := "no"
+		if m.Others["memo"] == "sign-in" {
+			said = "Bir hesapla giriş yapman gerekiyor."
+		}
+		event(w, map[string]any{"error": said, "error_code": "assistant_not_ready", "done": true})
 		return
 	}
 	// As in the real one, the work goes on when nobody listens any more.

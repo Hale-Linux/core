@@ -320,7 +320,8 @@ end, with the whole answer, `error` the end, with a sentence that says what did 
 else in this chapter is the same for all.
 
 * Property `Assistants` s, with change signal: `[{"id": "memo | claude-code | codex | …", "name": "Claude", "state": "ready | sign-in | missing", "main": true}]`. `memo` is always
-  first and always there, exactly one is `main`. It is as Memo last said it, also while Memo sleeps; no program is started to find out. Memo is `sign-in` while it has no model of its own.
+  first and always there, exactly one is `main`. It is as Memo last said it, also while Memo sleeps; no program is started to find out. Memo is `sign-in` while it has no model of its own, or
+  one that waits for a sign-in. When it thinks with another one itself it is called "Memo (Claude)", and its chats have the id of that one; choosing between the two begins no new chat.
   The main one stays in the list as `missing` when Memo does not know it any more.
 * While another one is `main`, `Configured` is true, `ModelKind` is `other` and `ModelName` is its name.
 * `SetAssistant(s id)` chooses the main one: for every new chat, of the field and of the panel, also after a restart. A chat that is there keeps its own, so the next `Ask` begins a

@@ -80,7 +80,7 @@ func (l *Live) goesOn() string {
 	if l.req.running() {
 		return l.req.chat
 	}
-	if l.last.Assistant != l.circle.Main && !l.last.Kept {
+	if !l.circle.same(l.last.Assistant, l.circle.Main) && !l.last.Kept {
 		return "" // a chat never changes who answers
 	}
 	// By the clock on the wall: a laptop that was closed in between was not used.

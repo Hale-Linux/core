@@ -97,9 +97,16 @@ func (m *Memo) assistants(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	all := []map[string]string{{"id": "memo", "name": "Memo", "state": "ready"}}
 	names := map[string]string{"claude-code": "Claude", "codex": "Codex"}
+	self := "Memo"
+	if m.Through != "" {
+		self = "Memo (" + names[m.Through] + ")"
+	}
+	all := []map[string]string{{"id": "memo", "name": self, "state": cmp.Or(m.Others["memo"], "ready")}}
 	for _, id := range slices.Sorted(maps.Keys(m.Others)) {
+		if id == "memo" {
+			continue
+		}
 		all = append(all, map[string]string{"id": id, "name": cmp.Or(names[id], id), "state": m.Others[id]})
 	}
 	_ = json.NewEncoder(w).Encode(all)

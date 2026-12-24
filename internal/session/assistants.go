@@ -21,6 +21,39 @@ import (
 type circle struct {
 	Main   string           `json:"main"`
 	Others []memo.Assistant `json:"others"`
+	// Own is what Memo says about itself. Empty means that it did not say anything.
+	Own memo.Assistant `json:"own"`
+}
+
+// through returns the assistant that Memo itself thinks with, or empty. Memo calls
+// itself "Memo (Claude)" then, and its chats those of Claude.
+func (c circle) through() string {
+	for _, a := range c.Others {
+		if c.Own.Name == "Memo ("+a.Name+")" {
+			return a.ID
+		}
+	}
+	return ""
+}
+
+// same tells whether two assistants are one and the same to whoever writes to them.
+func (c circle) same(a, b string) bool {
+	who := func(id string) string {
+		if t := c.through(); id == memo.Own && t != "" {
+			return t
+		}
+		return id
+	}
+	return who(a) == who(b)
+}
+
+// own takes out of a list what Memo says about itself.
+func own(all []memo.Assistant) memo.Assistant {
+	i := slices.IndexFunc(all, func(a memo.Assistant) bool { return a.ID == memo.Own })
+	if i < 0 {
+		return memo.Assistant{}
+	}
+	return memo.Assistant{ID: memo.Own, Name: text.Clean(all[i].Name, nameLength), State: all[i].State}
 }
 
 const (
@@ -51,7 +84,7 @@ func (l *Live) readCircle() {
 	if err != nil || json.Unmarshal(raw, &c) != nil {
 		return
 	}
-	l.circle.Others = others(c.Others)
+	l.circle.Others, l.circle.Own = others(c.Others), own([]memo.Assistant{c.Own})
 	if l.assistant(c.Main) != nil {
 		l.circle.Main = c.Main
 	}
@@ -100,8 +133,11 @@ func (l *Live) assistant(id string) *memo.Assistant {
 		switch {
 		case !there(l.Place.Setup):
 			a.State = api.AssistantMissing
-		case !l.model.Configured:
+		case !l.model.Configured || l.circle.Own.State == api.AssistantSignIn:
 			a.State = api.AssistantSignIn
+		}
+		if l.circle.Own.Name != "" {
+			a.Name = l.circle.Own.Name
 		}
 		return a
 	}
@@ -127,6 +163,7 @@ func (l *Live) meet(ctx context.Context, c *memo.Client) error {
 	if err != nil {
 		return err
 	}
+	self := own(all)
 	all = others(all)
 	l.mu.Lock()
 	// The choice of the person stays, also when it is not there any more: nobody else
@@ -135,8 +172,8 @@ func (l *Live) meet(ctx context.Context, c *memo.Client) error {
 		main.State, main.Away = api.AssistantMissing, true
 		all = append(all, *main)
 	}
-	same := slices.Equal(all, l.circle.Others)
-	l.circle.Others = all
+	same := slices.Equal(all, l.circle.Others) && self == l.circle.Own
+	l.circle.Others, l.circle.Own = all, self
 	l.mu.Unlock()
 	if !same {
 		l.keepCircle()
@@ -175,6 +212,10 @@ func (l *Live) mayAnswer(ctx context.Context, c *memo.Client, r *request) error 
 		if err := l.meet(ctx, c); err != nil {
 			return err
 		}
+	}
+	if r.assistant == memo.Own { // says itself what it lacks, before it asks anybody
+		l.change(func() { r.name = "Memo" })
+		return nil
 	}
 	l.mu.Lock()
 	a := l.assistant(r.assistant)
@@ -219,7 +260,7 @@ func (l *Live) SetAssistant(id string) error {
 		return ErrUnknown
 	}
 	// Memo knows better than what was written down, but is only woken up for a no.
-	if c := l.link.now(); id != memo.Own && (c != nil || a.State != api.AssistantReady) {
+	if c := l.link.now(); c != nil || a.State != api.AssistantReady {
 		ctx, cancel := context.WithTimeout(l.ctx, chatLimit)
 		defer cancel()
 		c, err := l.awake(ctx)
@@ -238,7 +279,7 @@ func (l *Live) SetAssistant(id string) error {
 	}
 	l.change(func() { l.circle.Main = id })
 	l.keepCircle()
-	l.talked(func(t *talk) { t.Kept = t.Kept && t.Assistant == id })
+	l.talked(func(t *talk) { t.Kept = t.Kept && l.circle.same(t.Assistant, id) })
 	poke(l.talks) // another chat is the current one, or none
 	return nil
 }

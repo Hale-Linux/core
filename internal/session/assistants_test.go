@@ -283,3 +283,39 @@ func TestAnotherAssistantAsks(t *testing.T) {
 		t.Errorf("got %+v", c)
 	}
 }
+
+// Memo that thinks with Claude itself calls its chats those of Claude. They go on all
+// the same, and switching between the two is no change of who reads along.
+func TestMemoThroughAnother(t *testing.T) {
+	r := withOthers(t, func(r *rig) { r.memo.Through = "claude-code" })
+	r.soon("its name", func() bool { return r.View().Assistants[0].Name == "Memo (Claude)" })
+	r.end(r.ask("bir"))
+	if _, err := r.Chats(5); err != nil { // here it learns whose chat that is
+		t.Fatal(err)
+	}
+	r.end(r.ask("iki"))
+	r.choose("claude-code")
+	r.end(r.ask("üç"))
+	r.choose("memo")
+	r.end(r.ask("dört"))
+	r.sent("chat1: bir", "chat1: iki", "chat1: üç", "chat1: dört")
+}
+
+// Memo knows better than its settings whether it can answer.
+func TestMemoNeedsASignIn(t *testing.T) {
+	r := withOthers(t)
+	r.choose("claude-code")
+	r.memo.Becomes("memo", "sign-in")
+	r.circle("nobody is signed in", "memo sign-in, claude-code ready main, codex sign-in")
+	if err := r.SetAssistant("memo"); !errors.Is(err, ErrNotReady) {
+		t.Errorf("got %v", err)
+	}
+	if c := r.got(r.AskWith("memo", "bir", nil)); c.State != Failed || c.Answer != "Bir hesapla giriş yapman gerekiyor." {
+		t.Errorf("got %+v", c)
+	}
+	r.memo.Becomes("memo", "ready")
+	r.choose("memo")
+	if c := r.end(r.ask("iki")); c.State != done {
+		t.Errorf("got %+v", c)
+	}
+}

@@ -171,7 +171,7 @@ func (l *Live) Retry(event string) error {
 			if chosen != "" {
 				return chosen, ""
 			}
-			if chat := l.goesOn(); l.last.Assistant == who {
+			if chat := l.goesOn(); l.circle.same(l.last.Assistant, who) {
 				return chat, who
 			}
 			return "", who
