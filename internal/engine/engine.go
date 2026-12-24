@@ -4,6 +4,7 @@
 package engine
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -485,7 +486,9 @@ func (e *Engine) allPending() []api.Pending {
 			items = append(items, *j.waiting)
 		}
 	}
-	slices.SortFunc(items, func(a, b api.Pending) int { return int(b.Created - a.Created) })
+	slices.SortFunc(items, func(a, b api.Pending) int {
+		return cmp.Or(cmp.Compare(b.Created, a.Created), cmp.Compare(b.ID, a.ID)) // two can come in the same moment
+	})
 	return items
 }
 
