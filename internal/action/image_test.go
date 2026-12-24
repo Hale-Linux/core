@@ -1,7 +1,11 @@
 package action
 
 import (
+	"fmt"
+	"slices"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/Hale-Linux/core/internal/api"
 )
@@ -58,5 +62,79 @@ func TestUpdatesOnTheirOwn(t *testing.T) {
 	f.image = "2//1/3!"
 	if upgrade(f, 0).Nothing.Empty() {
 		t.Error("an update would push aside the version that somebody chose for the next start")
+	}
+}
+
+// What bootc 1.17 writes, one line for each call of its progress writer.
+func TestDownloadIsFollowed(t *testing.T) {
+	f := newFake(t)
+	f.image = "1///2"
+	now := f.Now()
+	f.World.Now = func() time.Time { return now }
+	_, p, err := plan(t, f, api.Request{Tool: toolPackages, Action: "bootc_upgrade"}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pulling := func(bytes, total uint64) string {
+		return fmt.Sprintf(`{"bytes":%d,"bytesCached":1000,"bytesTotal":%d,"description":"Pulling Image: sha256:1","id":"sha256:1","steps":0,"stepsCached":60,"stepsTotal":3,`+
+			`"subtasks":[{"bytes":1,"bytesCached":0,"bytesTotal":2,"description":"layer: sha256:2","id":"sha256:2","subtask":"layer"}],"task":"pulling","type":"ProgressBytes"}`, bytes, total)
+	}
+	steps := func(task, id string) string {
+		return fmt.Sprintf(`{"description":"x","id":%q,"steps":0,"stepsCached":0,"stepsTotal":3,"subtasks":[],"task":%q,"type":"ProgressSteps"}`, id, task)
+	}
+	good, news := f.programs["bootc"], []string{}
+	f.programs["bootc"] = func(a []string) (string, error) {
+		if a[0] != "upgrade" || slices.Contains(a, "--check") {
+			return good(a)
+		}
+		ran := f.ran[len(f.ran)-1]
+		if ran.ProgressOption != "--progress-fd" {
+			t.Errorf("bootc is not asked how far it is: %+v", ran)
+		}
+		for _, l := range []struct {
+			after time.Duration
+			line  string
+		}{
+			{0, `{"type":"Start","version":"0.1.0"}`},
+			{0, "not json"},
+			{0, pulling(0, 0)}, // nothing is known yet
+			{0, pulling(0, 400_000_000)},
+			{time.Second, pulling(5_000_000, 400_000_000)}, // too soon
+			{time.Second, pulling(20_000_000, 400_000_000)},
+			{2 * time.Second, pulling(60_000_000, 400_000_000)},
+			{0, steps("pulling", "pull-retry")},
+			{5 * time.Second, pulling(0, 340_000_000)}, // it begins again with what is left
+			{10 * time.Second, pulling(900_000_000, 340_000_000)},
+			{0, steps("importing", "sha256:1")},
+			{0, steps("staging", "sha256:1")},
+			{0, steps("staging", "sha256:1")},
+			{0, `{"type":"SomethingNew","task":"dancing"}`},
+		} {
+			now = now.Add(l.after)
+			ran.Progress(l.line)
+		}
+		return good(a)
+	}
+	if _, err := p.Do(t.Context(), func(n News) {
+		sentence(t, n.Detail)
+		line := n.Detail.TR
+		if p := n.Progress; p != nil {
+			line += fmt.Sprintf(" %.3f %d/%d %d/s %ds", p.Part, p.Bytes, p.Total, p.Rate, p.ETA)
+		}
+		news = append(news, line)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"Sürüm 45.2 indiriliyor. 0.000 0/400000000 0/s 0s",
+		"Sürüm 45.2 indiriliyor. 0.050 20000000/400000000 10000000/s 38s",
+		"Sürüm 45.2 indiriliyor. 0.150 60000000/400000000 14000000/s 24s",
+		"Bağlantı koptu, birazdan yeniden denenecek.",
+		"Sürüm 45.2 indiriliyor. 0.000 0/340000000 0/s 0s",
+		"Sürüm 45.2 indiriliyor. 1.000 340000000/340000000 34000000/s 0s",
+		"İndirildi, hazırlanıyor.",
+	}
+	if !slices.Equal(news, want) {
+		t.Errorf("got\n%s\nwant\n%s", strings.Join(news, "\n"), strings.Join(want, "\n"))
 	}
 }

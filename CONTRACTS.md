@@ -135,6 +135,8 @@ unique name. Errors: `org.halelinux.System1.Error.` + `Unknown | NotAllowed | In
 ```
 
 `undo` is `no` where taking back is impossible or makes no sense, such as for something that was refused.
+A `running` event has `"progress": {"part": 0.42, "bytes": 0, "total": 0, "rate": 0, "eta": 0}` while something
+is downloaded whose size is known (a new version of the system), with the meaning of chapter 5.
 
 ### 3.4 Approval socket
 

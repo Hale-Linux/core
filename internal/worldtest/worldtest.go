@@ -36,9 +36,11 @@ type Computer struct {
 	Boom     bool            // the next look at a service crashes
 	Gate     chan struct{}   // changes of services wait for it when set
 	// Newer is the version of the system that the update server has; without it there
-	// is no server and no bootc. Looking there waits for Server when that is set.
+	// is no server and no bootc. Looking there waits for Server when that is set, and
+	// a download says how far it is with Lines until that is closed.
 	Newer   string
 	Server  chan struct{}
+	Lines   chan string
 	next    string // the version that starts next
 	changes []string
 }
@@ -136,7 +138,7 @@ func (c *Computer) wait(ctx context.Context, which func() chan struct{}) error {
 // bootc is as much of the program as an update needs.
 func (c *Computer) bootc(ctx context.Context, p action.Program) (string, error) {
 	c.Mu.Lock()
-	newer, next := c.Newer, c.next
+	newer, next, lines := c.Newer, c.next, c.Lines
 	c.Mu.Unlock()
 	switch {
 	case newer == "":
@@ -156,6 +158,18 @@ func (c *Computer) bootc(ctx context.Context, p action.Program) (string, error) 
 		return string(out), err
 	case slices.Contains(p.Args, "--check"):
 		return "", c.wait(ctx, func() chan struct{} { return c.Server })
+	}
+	for lines != nil {
+		select {
+		case line, more := <-lines:
+			if !more {
+				lines = nil
+				continue
+			}
+			p.Progress(line)
+		case <-ctx.Done():
+			return "", ctx.Err()
+		}
 	}
 	c.did("upgrade " + newer)
 	c.With(func() { c.next = newer })

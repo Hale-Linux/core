@@ -89,6 +89,17 @@ type Event struct {
 	State  string `json:"state"`
 	Undo   string `json:"undo"`
 	Reason string `json:"reason"`
+	// Progress is there while something runs and somebody knows how far it is.
+	Progress *Progress `json:"progress,omitempty"`
+}
+
+// Progress is how far something is.
+type Progress struct {
+	Part  float64 `json:"part"` // from 0 to 1
+	Bytes uint64  `json:"bytes"`
+	Total uint64  `json:"total"`
+	Rate  uint64  `json:"rate"` // bytes per second, 0: nobody knows
+	ETA   uint64  `json:"eta"`  // seconds that are left, 0: nobody knows
 }
 
 // Row is one line of the approval screen.

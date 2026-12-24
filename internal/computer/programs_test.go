@@ -57,17 +57,21 @@ func TestPeople(t *testing.T) {
 }
 
 // programs has a systemd-run that writes down how it was called and then runs
-// the command itself.
+// the command itself. Like systemd it opens a file for it.
 func programs(t *testing.T) (*Programs, func() []string) {
 	calls := filepath.Join(t.TempDir(), "calls")
 	runner := write(t, "systemd-run", `#!/bin/sh
 echo "run $*" >>`+calls+`
-while [ "$1" != "--" ]; do shift; done
+while [ "$1" != "--" ]; do
+	case $1 in --property=OpenFile=*) file=${1#--property=OpenFile=}; esac
+	shift
+done
 shift
+if [ -n "$file" ]; then exec 3<>"${file%:progress}"; fi
 exec "$@"
 `, 0o755)
 	control := write(t, "systemctl", "#!/bin/sh\necho \"control $*\" >>"+calls+"\npkill -P $PPID -f '^/usr/bin/sleep 987$'\n", 0o755)
-	return &Programs{People: people(t), Runner: runner, Control: control, Bind: "haled.service"}, func() []string {
+	return &Programs{People: people(t), Runner: runner, Control: control, Bind: "haled.service", Pipes: t.TempDir()}, func() []string {
 		raw, _ := os.ReadFile(calls)
 		return strings.Split(strings.TrimSpace(string(raw)), "\n")
 	}
@@ -182,7 +186,7 @@ func TestBecomesThePerson(t *testing.T) {
 			t.Errorf("%q is missing in %q, %v", want, out, err)
 		}
 	}
-	args := r.wrap(t.Context(), action.Program{As: 1000, Name: "x", Args: []string{"/usr/bin/true"}}, "u.service")
+	args := r.wrap(t.Context(), action.Program{As: 1000, Name: "x", Args: []string{"/usr/bin/true"}}, "u.service", "")
 	if args[1] != "--user" || slices.ContainsFunc(args, func(a string) bool { return strings.Contains(a, "BindsTo") }) {
 		t.Errorf("got %q after %q", args, calls())
 	}

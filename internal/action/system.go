@@ -162,8 +162,9 @@ func imageUpgrade(ctx context.Context, w *World, c Call) (*Plan, error) {
 		row(labelHappens, "Arka planda indirilir, bilgisayarı yeniden başlatınca geçer. Dosyaların ve uygulamaların aynı kalır.",
 			"It is downloaded in the background and starts with the next restart. Your files and apps stay as they are."),
 	}
-	plan.Do = func(ctx context.Context, _ Tell) (Result, error) {
-		if _, err := w.Programs.Run(ctx, Program{Name: "bootc-upgrade", Limits: quietly(c.UID), Args: []string{"/usr/bin/bootc", "upgrade", "--quiet"}}); err != nil {
+	plan.Do = func(ctx context.Context, tell Tell) (Result, error) {
+		if _, err := w.Programs.Run(ctx, Program{Name: "bootc-upgrade", Limits: quietly(c.UID), Args: []string{"/usr/bin/bootc", "upgrade", "--quiet"},
+			Progress: followImage(w.Now, tell, want.label()), ProgressOption: "--progress-fd"}); err != nil {
 			return Result{}, failure(err, "Sistem güncellenemedi, şimdiki sürüm aynen duruyor.", "The system was not updated. The current version is untouched.")
 		}
 		now, err := readImages(ctx, w)

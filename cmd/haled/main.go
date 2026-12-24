@@ -111,7 +111,7 @@ func serve(log *slog.Logger, root string, idle time.Duration) error {
 	units := &computer.Units{Conn: conn}
 	world := &action.World{
 		Policy: rules, Units: units, Firewall: &computer.Firewall{Conn: conn}, Power: &computer.Power{Conn: conn}, People: people,
-		Programs: &computer.Programs{People: people, Runner: "/usr/bin/systemd-run", Control: "/usr/bin/systemctl", Bind: "haled.service"},
+		Programs: &computer.Programs{People: people, Runner: "/usr/bin/systemd-run", Control: "/usr/bin/systemctl", Bind: "haled.service", Pipes: filepath.Join(root, stateDir)},
 		Root:     root, Now: time.Now, NewID: id.New, Settle: 2 * time.Second, Subvolume: computer.Subvolume,
 	}
 	front := server.New(log, version.Version)

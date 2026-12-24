@@ -88,7 +88,8 @@ type Tell func(News)
 
 // News is what there is to say.
 type News struct {
-	Detail text.T
+	Detail   text.T
+	Progress *api.Progress // nil when nobody knows how far it is
 }
 
 // Say tells something in words.

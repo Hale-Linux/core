@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"io"
 	"os/exec"
+	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -34,10 +36,31 @@ type Programs struct {
 	Runner, Control string
 	// Bind is the unit all others end with. Empty outside of a real system.
 	Bind string
+	// Pipes is the folder for the pipes on which programs tell how far they are.
+	Pipes string
 }
 
 // Run implements action.Programs.
 func (r *Programs) Run(ctx context.Context, p action.Program) (string, error) {
+	if p.Progress == nil || p.Look || p.As != 0 {
+		return r.run(ctx, p, "")
+	}
+	said, err := listen(filepath.Join(r.Pipes, p.Name+".progress"), p.Progress)
+	if err == nil {
+		with := p
+		with.Args = append(slices.Clone(p.Args), p.ProgressOption, handed)
+		out, err := r.run(ctx, with, said.file.Name())
+		var exit *action.ExitError
+		if heard := said.close(); heard || !errors.As(err, &exit) {
+			return out, err
+		}
+		// It failed without a word about its progress. That may be the reason.
+	}
+	return r.run(ctx, p, "")
+}
+
+// run runs a program once. progress is the pipe it gets as an additional one.
+func (r *Programs) run(ctx context.Context, p action.Program, progress string) (string, error) {
 	if len(p.Args) == 0 || !strings.HasPrefix(p.Args[0], "/") {
 		return "", errors.New("a program needs its full path")
 	}
@@ -56,7 +79,7 @@ func (r *Programs) Run(ctx context.Context, p action.Program) (string, error) {
 	args, unit := p.Args, ""
 	if !p.Look {
 		unit = "hale-job-" + p.Name + "-" + id.New() + ".service"
-		args = r.wrap(ctx, p, unit)
+		args = r.wrap(ctx, p, unit, progress)
 	}
 	command := func(ctx context.Context, args ...string) *exec.Cmd {
 		c := exec.CommandContext(ctx, args[0], args[1:]...)
@@ -106,7 +129,7 @@ func (r *Programs) Run(ctx context.Context, p action.Program) (string, error) {
 }
 
 // wrap makes the command line that puts a program into a unit of its own.
-func (r *Programs) wrap(ctx context.Context, p action.Program, unit string) []string {
+func (r *Programs) wrap(ctx context.Context, p action.Program, unit, progress string) []string {
 	args := []string{r.Runner}
 	if p.As != 0 {
 		args = append(args, "--user")
@@ -119,6 +142,9 @@ func (r *Programs) wrap(ctx context.Context, p action.Program, unit string) []st
 	// Even if nobody is left to stop it, it does not run for ever.
 	if until, ok := ctx.Deadline(); ok {
 		args = append(args, fmt.Sprintf("--property=RuntimeMaxSec=%ds", int(time.Until(until).Seconds())+30))
+	}
+	if progress != "" {
+		args = append(args, "--property=OpenFile="+progress+":progress")
 	}
 	for _, limit := range p.Limits {
 		args = append(args, "--property="+limit)

@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"reflect"
 	"strings"
 	"time"
 
@@ -212,7 +213,7 @@ func (c *Client) Follow(ctx context.Context, id string, tell func(api.Event)) (a
 		for _, e := range events {
 			if e.ID == id {
 				found = true
-				if e != last {
+				if !reflect.DeepEqual(e, last) {
 					last = e
 					tell(e)
 				}

@@ -82,6 +82,11 @@ type Program struct {
 	Name string
 	// Line is called for every line of output as it comes.
 	Line func(string)
+	// Progress is called for every line the program writes about how far it is, for
+	// root's programs that have an option for the file descriptor to write it to. A
+	// program that cannot do it after all runs once more without.
+	Progress       func(string)
+	ProgressOption string
 	// Merge puts errors and output into one text, as in a terminal.
 	Merge bool
 	// Limits are properties of the unit it runs in, such as MemoryMax=2G.

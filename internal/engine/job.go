@@ -289,7 +289,7 @@ func (e *Engine) note(j *job, n action.News) {
 	j.book.Lock()
 	defer j.book.Unlock()
 	if rec, ok := e.alter(j, func(r *journal.Record) bool {
-		r.Detail = n.Detail
+		r.Detail, r.Progress = n.Detail, n.Progress
 		return true
 	}); ok {
 		e.journal.Note(rec)
@@ -381,6 +381,7 @@ func (e *Engine) close(j *job, o outcome, onlyWaiting bool) (ended, wasWaiting b
 		j.answer.Reason = o.detail.EN
 	}
 	rec := j.rec
+	rec.Progress = nil
 	// An event that was begun has to end, also when nothing came of it.
 	write := rec.State != "" || j.plan != nil && !o.silent
 	if write {

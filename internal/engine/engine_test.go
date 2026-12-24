@@ -2,6 +2,8 @@ package engine
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -367,6 +369,30 @@ func TestAnswerBeforeThePlan(t *testing.T) {
 		t.Errorf("got %+v", e)
 	}
 	same(t, b.Done(), nil)
+}
+
+func TestProgress(t *testing.T) {
+	b := newBench(t)
+	b.Newer, b.Lines = "45.2", make(chan string)
+	p := b.wants(person, api.Request{Tool: "sys_package_env", Action: "bootc_upgrade"})
+	b.approve(p)
+	b.Lines <- `{"type":"ProgressBytes","task":"pulling","bytes":100,"bytesTotal":400}`
+	eventually(t, "it says how far it is", func() bool { return b.event(p.ID).Progress != nil })
+	if e := b.event(p.ID); e.State != api.StateRunning || *e.Progress != (api.Progress{Part: 0.25, Bytes: 100, Total: 400}) || e.Detail.TR != "Sürüm 45.2 indiriliyor." {
+		t.Errorf("got %+v, %+v", e, e.Progress)
+	}
+	b.Lines <- `{"type":"ProgressSteps","task":"importing"}`
+	eventually(t, "the download is over", func() bool { return b.event(p.ID).Progress == nil })
+	b.Lines <- `{"type":"ProgressBytes","task":"pulling","bytes":0,"bytesTotal":500}`
+	close(b.Lines)
+	eventually(t, "it is done", func() bool { return b.event(p.ID).State == api.StateDone })
+	if e := b.event(p.ID); e.Progress != nil || e.Undo != api.UndoYes || !strings.Contains(e.Detail.TR, "sürüm 45.2 geçer") {
+		t.Errorf("got %+v", e)
+	}
+	raw, err := os.ReadFile(filepath.Join(b.dir, "journal.jsonl"))
+	if err != nil || strings.Contains(string(raw), "progress") {
+		t.Errorf("how far something was is of no use later: %v\n%s", err, raw)
+	}
 }
 
 func TestRootIsNotAsked(t *testing.T) {
