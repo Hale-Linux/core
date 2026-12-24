@@ -31,6 +31,10 @@ var modes = map[policy.Mode]struct {
 		text.New("Hizmetleri, güvenlik duvarını ve sistemi sana sormadan değiştirir. Yalnızca geri alınamayan işleri sorar.", "It changes services, the firewall and the system without asking. It only asks about what cannot be undone.")},
 }
 
+// Unsaved is said when a stricter mode is in force that could not be written down.
+var Unsaved = text.New("Şu an geçerli ama kaydedilemedi, Hale denemeyi sürdürüyor. O zamana kadar bilgisayar yeniden açılırsa eski ayar geri gelir.",
+	"It is in force but could not be saved, and Hale keeps trying. If the computer restarts before that, the old setting is back.")
+
 // modeChange raises the mode only with the password, whatever the mode is now.
 func modeChange(_ context.Context, w *World, c Call) (*Plan, error) {
 	now, want := w.Policy.Mode(), policy.Mode(c.Args["mode"])
@@ -44,10 +48,14 @@ func modeChange(_ context.Context, w *World, c Call) (*Plan, error) {
 		plan.Tier, plan.Always = policy.Critical, true
 	}
 	plan.Do = func(context.Context, Tell) (Result, error) {
+		res := Result{Output: "The mode is " + string(want) + ".", Detail: m.happens, Back: back("hale", "mode", map[string]string{"mode": string(now)})}
 		if err := w.SetMode(want); err != nil {
-			return Result{}, problem("Ayar kaydedilemedi.", "The setting could not be saved.", err.Error())
+			if w.Policy.Mode() != want {
+				return Result{}, problem("Ayar kaydedilemedi, eskisi geçerli.", "The setting could not be saved. The old one stays in force.", err.Error())
+			}
+			res.Detail, res.Output = Unsaved, res.Output+" It could not be saved yet: "+err.Error()
 		}
-		return Result{Output: "The mode is " + string(want) + ".", Detail: m.happens, Back: back("hale", "mode", map[string]string{"mode": string(now)})}, nil
+		return res, nil
 	}
 	return plan, nil
 }

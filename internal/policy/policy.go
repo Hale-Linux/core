@@ -141,8 +141,9 @@ type Policy struct {
 	File
 	local string // the file that changes are written to
 
-	mu   sync.Mutex
-	mode Mode
+	mu      sync.Mutex
+	mode    Mode
+	unsaved bool // the file says something else
 }
 
 // Load reads the shipped policy and the changes made on this computer. Without a
@@ -235,15 +236,43 @@ func (p *Policy) Mode() Mode {
 	return p.mode
 }
 
-// SetMode changes the mode and remembers it. It takes effect even when it cannot
-// be written down; the error then says so.
+// SetMode changes the mode and writes it down. The error says that this did not
+// work. A stricter mode is in force all the same, see Unsaved; a milder one is not.
 func (p *Policy) SetMode(m Mode) error {
 	if !m.Valid() {
 		return fmt.Errorf("unknown mode %q", m)
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.mode = m
+	err := p.write(m)
+	if err != nil && p.mode.Raises(m) {
+		return err
+	}
+	p.mode, p.unsaved = m, err != nil
+	return err
+}
+
+// Unsaved reports whether the mode in force would be forgotten.
+func (p *Policy) Unsaved() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.unsaved
+}
+
+// Save tries once more to write down the mode in force.
+func (p *Policy) Save() error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if !p.unsaved {
+		return nil
+	}
+	err := p.write(p.mode)
+	p.unsaved = err != nil
+	return err
+}
+
+// write puts a mode into the local file. The caller holds the lock.
+func (p *Policy) write(m Mode) error {
 	// Keep everything else that is in the file, also what this version does not know.
 	all := map[string]json.RawMessage{}
 	if raw, err := os.ReadFile(p.local); err == nil {

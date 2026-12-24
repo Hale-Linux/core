@@ -71,6 +71,7 @@ type Times struct {
 	Plan    time.Duration // how long working something out may take
 	Tired   time.Duration // the time in which too many refusals count
 	Recheck time.Duration // how long the second look before the deed may take
+	Save    time.Duration // how long until the mode is written again when that failed
 }
 
 const (
@@ -99,6 +100,7 @@ type Engine struct {
 	barred  map[string]time.Time   // refused by the rules and written down, by key
 	lanes   map[string]chan struct{}
 	shown   time.Time
+	saving  *time.Timer    // for a mode that could not be written down
 	pending sync.WaitGroup // jobs that are not settled
 
 	tell    sync.Mutex // guards the one below
@@ -111,7 +113,7 @@ func New(w *action.World, j *journal.Journal, s Seats, out Listener, log *slog.L
 	a := w.Policy.Approval
 	e := &Engine{world: w, journal: j, policy: w.Policy, seats: s, out: out, log: log,
 		Times: Times{Hold: time.Duration(a.HoldSeconds) * time.Second, Expire: time.Duration(a.ExpiresSeconds) * time.Second, Keep: 10 * time.Minute,
-			Look: 30 * time.Second, Cool: time.Minute, Plan: 90 * time.Second, Tired: 10 * time.Minute, Recheck: 20 * time.Second},
+			Look: 30 * time.Second, Cool: time.Minute, Plan: 90 * time.Second, Tired: 10 * time.Minute, Recheck: 20 * time.Second, Save: 10 * time.Second},
 		jobs: map[string]*job{}, refused: map[string]time.Time{}, noes: map[uint32][]time.Time{},
 		changes: map[uint32][]time.Time{}, barred: map[string]time.Time{}, lanes: map[string]chan struct{}{}}
 	w.SetMode = e.applyMode
@@ -362,6 +364,7 @@ func (e *Engine) Mode() policy.Mode { return e.policy.Mode() }
 // applyMode is called by the action that changes the mode.
 func (e *Engine) applyMode(m policy.Mode) error {
 	err := e.policy.SetMode(m)
+	e.saveLater()
 	e.out.ModeChanged(e.policy.Mode())
 	if m == policy.Locked {
 		e.stopAll(errLocked)
@@ -369,17 +372,40 @@ func (e *Engine) applyMode(m policy.Mode) error {
 	return err
 }
 
+// saveLater goes on trying to write the mode down as long as the file says something
+// else: when haled leaves before that, the mode in force is forgotten.
+func (e *Engine) saveLater() {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.saving != nil {
+		e.saving.Stop()
+		e.saving = nil
+	}
+	if !e.policy.Unsaved() {
+		return
+	}
+	e.saving = time.AfterFunc(e.Times.Save, func() {
+		if e.policy.Save() == nil {
+			e.log.Info("the mode is saved now")
+		}
+		e.saveLater()
+	})
+}
+
 // Lockdown is the emergency brake: the strictest mode at once, whatever runs is
 // stopped, whatever waits is refused.
 func (e *Engine) Lockdown(ctx context.Context, by Caller) error {
 	// Not only through the action: a full disk or a full queue must not matter.
+	detail := text.New("Süren işler durduruldu.", "What was running was stopped.")
 	if err := e.policy.SetMode(policy.Locked); err != nil {
 		e.log.Error("the mode is locked but could not be saved", "error", err)
+		detail = action.Unsaved
 	}
+	e.saveLater()
 	e.stopAll(errLocked)
 	e.out.ModeChanged(policy.Locked)
 	rec := journal.Record{Event: api.Event{ID: id.New(), Time: e.world.Now().UnixMilli(), Actor: api.ActorUser, UID: by.UID, Tool: "hale", Action: "mode",
-		Title: text.New("Memo kilitlendi", "Memo is locked"), Detail: text.New("Süren işler durduruldu.", "What was running was stopped."),
+		Title: text.New("Memo kilitlendi", "Memo is locked"), Detail: detail,
 		State: api.StateDone, Undo: api.UndoNo, Asked: &by.Asker}}
 	e.record(rec)
 	return ctx.Err()
@@ -464,18 +490,26 @@ func (e *Engine) allPending() []api.Pending {
 }
 
 // Busy reports whether the service is still needed: something runs, waits, or has
-// a result that somebody may come back for.
+// a result that somebody may come back for, or the mode is not saved.
 func (e *Engine) Busy() bool {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.tidy()
-	return len(e.jobs) > 0
+	return len(e.jobs) > 0 || e.policy.Unsaved()
 }
 
 // Close stops everything and waits until it is written down.
 func (e *Engine) Close() {
 	e.stopAll(errClosing)
 	e.pending.Wait()
+	e.mu.Lock()
+	if e.saving != nil {
+		e.saving.Stop()
+	}
+	e.mu.Unlock()
+	if err := e.policy.Save(); err != nil {
+		e.log.Error("the mode is forgotten now, it could not be saved", "mode", e.policy.Mode(), "error", err)
+	}
 }
 
 // record writes an event down and tells the desktop.

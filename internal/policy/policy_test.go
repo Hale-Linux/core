@@ -190,6 +190,37 @@ func TestSetModeKeepsTheRest(t *testing.T) {
 	}
 }
 
+// Without a place to write only what is stricter counts, and it is not given up.
+func TestModeThatCannotBeSaved(t *testing.T) {
+	etc := filepath.Join(t.TempDir(), "etc")
+	name := filepath.Join(etc, "policy.json")
+	p, problem, err := Load(shipped, name)
+	if err != nil || problem != nil || p.Mode() != Hybrid {
+		t.Fatal(p.Mode(), problem, err)
+	}
+	if err := os.WriteFile(etc, nil, 0o644); err != nil { // no folder can be made there
+		t.Fatal(err)
+	}
+	if err := p.SetMode(Autonomous); err == nil || p.Mode() != Hybrid || p.Unsaved() {
+		t.Errorf("milder: %v, %v, unsaved %t", p.Mode(), err, p.Unsaved())
+	}
+	if err := p.SetMode(Locked); err == nil || p.Mode() != Locked || !p.Unsaved() {
+		t.Errorf("stricter: %v, %v, unsaved %t", p.Mode(), err, p.Unsaved())
+	}
+	if err := p.SetMode(Hybrid); err == nil || p.Mode() != Locked || !p.Unsaved() || p.Save() == nil {
+		t.Errorf("back again: %v, %v, unsaved %t", p.Mode(), err, p.Unsaved())
+	}
+	if err := os.Remove(etc); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Save(); err != nil || p.Unsaved() {
+		t.Errorf("there is a place now: %v", err)
+	}
+	if again, problem, err := Load(shipped, name); err != nil || problem != nil || again.Mode() != Locked {
+		t.Errorf("after a restart: %v, %v, %v", again.Mode(), problem, err)
+	}
+}
+
 func TestRaises(t *testing.T) {
 	if !Locked.Raises(Hybrid) || !Hybrid.Raises(Autonomous) || Autonomous.Raises(Hybrid) || Hybrid.Raises(Hybrid) {
 		t.Error("wrong order of modes")
