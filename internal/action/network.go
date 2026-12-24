@@ -235,7 +235,7 @@ func changePort(ctx context.Context, w *World, zone, p string, open bool) (Resul
 	if !open {
 		return Result{Output: p + " is closed in zone " + zone + "."}, nil
 	}
-	return Result{Output: p + " is open in zone " + zone + ".", Detail: text.New("İşin bitince Akış’tan kapatabilirsin.", "When you are done, close it from the flow."),
+	return Result{Output: p + " is open in zone " + zone + ".", Detail: text.New("İşin bitince Akış’tan kapatabilirsin.", "When you are done, close it under Activity."),
 		Back: back(toolNetwork, "firewall_remove_port", map[string]string{"port": p, "zone": zone})}, nil
 }
 

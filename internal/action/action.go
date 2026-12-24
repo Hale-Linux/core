@@ -261,7 +261,7 @@ var (
 func row(label text.T, tr, en string) api.Row { return api.Row{Label: label, Text: text.New(tr, en)} }
 
 var (
-	undoYes = api.PendingUndo{Possible: true, Text: text.New("Evet, Akış’tan geri alabilirsin.", "Yes, from the flow.")}
+	undoYes = api.PendingUndo{Possible: true, Text: text.New("Evet, Akış’tan geri alabilirsin.", "Yes, under Activity.")}
 	undoNo  = api.PendingUndo{Text: text.New("Hayır, geri alınamaz.", "No, this cannot be undone.")}
 	undoNil = api.PendingUndo{Text: words.NoUndoNeeded}
 )

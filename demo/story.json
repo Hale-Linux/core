@@ -68,7 +68,7 @@
        "reason": "wifi sürekli kopuyor, bak bakalım"}},
       {"wait": 500, "text": {"tr": "Kopmaların nedeni kablosuz kartın güç tasarrufuydu. ", "en": "The drops came from the power saving of the Wi-Fi card. "}},
       {"wait": 500, "text": {"tr": "Kapattım, bağlantı artık düşmeyecek. ", "en": "I turned it off, so the link will stay up. "}},
-      {"wait": 500, "mark": "answered", "text": {"tr": "Pil biraz daha çabuk biterse Akış’tan geri alabilirsin.", "en": "If the battery bothers you, undo it in the flow."}},
+      {"wait": 500, "mark": "answered", "text": {"tr": "Pil biraz daha çabuk biterse Akış’tan geri alabilirsin.", "en": "If the battery bothers you, undo it under Activity."}},
       {"wait": 300, "mark": "done", "done": true}
     ]
   }
