@@ -1,0 +1,12 @@
+# The power can go out before the computer goes down properly, and a new version
+# that does not work ends exactly like that. What matters most is written at once.
+[Unit]
+Description=See when people, passwords or the rules change
+Documentation=https://github.com/Hale-Linux/core
+ConditionPathExists=/run/ostree-booted
+
+[Path]
+PathChanged=/etc/passwd
+PathChanged=/etc/shadow
+PathChanged=/etc/group
+PathChanged=/etc/hale/policy.json

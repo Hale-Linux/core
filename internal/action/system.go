@@ -11,6 +11,7 @@ import (
 
 	"github.com/Hale-Linux/core/internal/api"
 	"github.com/Hale-Linux/core/internal/atomicfile"
+	"github.com/Hale-Linux/core/internal/carry"
 	"github.com/Hale-Linux/core/internal/policy"
 	"github.com/Hale-Linux/core/internal/text"
 )
@@ -35,6 +36,7 @@ type image struct {
 	Version string `json:"version,omitempty"`
 	Time    string `json:"time,omitempty"`
 	Digest  string `json:"digest"`
+	folder  string // how ostree calls its folder, where it is on the disk
 }
 
 // label is what a person sees of a version.
@@ -76,13 +78,21 @@ func (b *bootcImage) image() *image {
 type bootcEntry struct {
 	Image        *bootcImage `json:"image"`
 	CachedUpdate *bootcImage `json:"cachedUpdate"`
+	Ostree       *struct {
+		Checksum string `json:"checksum"`
+		Serial   int    `json:"deploySerial"`
+	} `json:"ostree"`
 }
 
 func (e *bootcEntry) image() *image {
 	if e == nil {
 		return nil
 	}
-	return e.Image.image()
+	i := e.Image.image()
+	if i != nil && e.Ostree != nil && e.Ostree.Checksum != "" {
+		i.folder = carry.Name(e.Ostree.Checksum, e.Ostree.Serial)
+	}
+	return i
 }
 
 func readImages(ctx context.Context, w *World) (*images, error) {
@@ -259,15 +269,33 @@ func imageRollback(ctx context.Context, w *World, _ Call) (*Plan, error) {
 		return plan, nil
 	}
 	plan.Rows = []api.Row{{Label: labelChange, Text: text.New("Sürüm %s yerine %s açılır.", "Version %[2]s starts instead of %[1]s.").With(i.Running.label(), i.Previous.label())},
-		row(labelHappens, "Bilgisayarı yeniden başlatınca geçer. Dosyaların ve uygulamaların aynı kalır.", "It starts with the next restart. Your files and apps stay as they are.")}
+		row(labelHappens, "Sistem programları eski sürümüne döner. Dosyaların, uygulamaların, parolan ve ayarların kalır. Bilgisayarı yeniden başlatınca geçer.",
+			"The system’s programs go back to their older version. Your files, apps, password and settings stay. It starts with the next restart.")}
 	if i.Next != nil {
 		plan.Rows = append(plan.Rows, row(labelCare, "Hazır bekleyen güncelleme iptal olur.", "The update that is waiting is dropped."))
 	}
 	plan.Do = func(ctx context.Context, _ Tell) (Result, error) {
+		if err := takeAlong(ctx, w, i.Previous); err != nil {
+			return Result{}, err
+		}
 		return swapImages(ctx, w, true, text.New("Bilgisayarı yeniden başlatınca sürüm %s geçer.", "Version %s starts with the next restart.").With(i.Previous.label()),
 			back(toolPackages, "bootc_undo_rollback", map[string]string{"digest": i.Running.Digest}))
 	}
 	return plan, nil
+}
+
+// takeAlong brings people, passwords and settings into the version that is about to
+// be chosen. Its /etc is as it was when it ran last: without this an old password
+// would count again, and people who were removed would be back.
+func takeAlong(ctx context.Context, w *World, to *image) error {
+	err := errors.New("bootc does not say where this version is")
+	if to.folder != "" {
+		_, err = w.Programs.Run(ctx, Program{Name: "carry", Args: []string{"/usr/libexec/hale/haled", "carry", to.folder}})
+	}
+	if err != nil {
+		return failure(err, "Parolan ve ayarların o sürüme taşınamadı. Bu yüzden hiçbir şey değiştirilmedi.", "Your password and settings could not be taken to that version, so nothing was changed.")
+	}
+	return nil
 }
 
 // swapImages exchanges the current and the previous version and checks the result.
@@ -342,6 +370,11 @@ func imageUndoRollback(ctx context.Context, w *World, c Call) (*Plan, error) {
 			text.New("Sürüm %s seçildi", "Version %s was chosen"), text.New("Sürüm %s seçilemedi", "Version %s could not be chosen"), text.New("Sürüm %s seçilmedi", "Version %s was not chosen")}.of(text.Same(target.label())),
 		Rows: []api.Row{row(labelHappens, "Bilgisayarı yeniden başlatınca geçer.", "It starts with the next restart.")},
 		Do: func(ctx context.Context, _ Tell) (Result, error) {
+			if !stays {
+				if err := takeAlong(ctx, w, target); err != nil {
+					return Result{}, err
+				}
+			}
 			return swapImages(ctx, w, !stays, text.New("Bilgisayarı yeniden başlatınca sürüm %s açılır.", "Version %s starts with the next restart.").With(target.label()), nil)
 		}}, nil
 }

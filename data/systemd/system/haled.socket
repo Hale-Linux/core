@@ -1,8 +1,9 @@
 [Unit]
 Description=Requests to change this computer
 Documentation=https://github.com/Hale-Linux/core
-# The second door of the same service, and what may be left to do from last time.
-Wants=haled-approve.socket hale-restore.service
+# The second door of the same service, what may be left to do from last time, and
+# what keeps the versions of the system alike.
+Wants=haled-approve.socket hale-restore.service hale-carry.service hale-carry-now.path
 
 [Socket]
 ListenStream=/run/hale/sysd.sock

@@ -28,7 +28,8 @@ type fake struct {
 	ports    []string
 	services []string
 	boxes    []string
-	image    string // state of the system image, see bootc
+	image    string   // state of the system image, see bootc
+	carried  []string // versions that got the people and settings of now
 	sink     string
 	mood     string
 	scheme   string
@@ -88,7 +89,7 @@ func (f *fake) Run(ctx context.Context, p Program) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
-	if len(p.Args) == 0 || !strings.HasPrefix(p.Args[0], "/usr/bin/") {
+	if len(p.Args) == 0 || !strings.HasPrefix(p.Args[0], "/usr/bin/") && !strings.HasPrefix(p.Args[0], "/usr/libexec/hale/") {
 		f.t.Errorf("a program must be named by its full path: %q", p.Args)
 	}
 	name := filepath.Base(p.Args[0])
@@ -145,14 +146,14 @@ func bootcJSON(state string) string {
 		if v == "" {
 			return "null"
 		}
-		return fmt.Sprintf(`{"cachedUpdate":%%s,"image":{"architecture":"amd64","image":{"image":"ghcr.io/hale-linux/hale:45","transport":"registry"},"imageDigest":"sha256:%s","timestamp":"2026-12-0%sT10:00:00Z","version":"45.%s"},"incompatible":false,"pinned":false}`,
-			strings.Repeat(v, 64), v, v)
+		return fmt.Sprintf(`{"cachedUpdate":%%s,"image":{"architecture":"amd64","image":{"image":"ghcr.io/hale-linux/hale:45","transport":"registry"},"imageDigest":"sha256:%s","timestamp":"2026-12-0%sT10:00:00Z","version":"45.%s"},"incompatible":false,"ostree":{"checksum":"%s","deploySerial":0,"stateroot":"default"},"pinned":false}`,
+			strings.Repeat(v, 64), v, v, strings.Repeat(v, 8))
 	}
 	// booted/staged/rollback/cached, with ! when the rollback is queued
 	v := strings.Split(strings.TrimSuffix(state, "!"), "/")
 	cached := "null"
 	if v[3] != "" {
-		cached = strings.TrimSuffix(strings.TrimPrefix(fmt.Sprintf(entry(v[3]), "null"), `{"cachedUpdate":null,"image":`), `,"incompatible":false,"pinned":false}`)
+		cached = strings.TrimSuffix(strings.TrimPrefix(fmt.Sprintf(entry(v[3]), "null"), `{"cachedUpdate":null,"image":`), `,"incompatible":false,"ostree":{"checksum":"`+strings.Repeat(v[3], 8)+`","deploySerial":0,"stateroot":"default"},"pinned":false}`)
 	}
 	fill := func(s, with string) string {
 		if s == "null" {
@@ -200,6 +201,7 @@ func newFake(t *testing.T) *fake {
 		"systemctl":  f.systemctl, "flatpak": f.flatpak, "podman": func([]string) (string, error) { return strings.Join(f.boxes, "\n"), nil },
 		"distrobox": f.distrobox, "bootc": f.bootc, "rpm-ostree": func([]string) (string, error) { f.image = replaceAt(f.image, 1, ""); return "", nil },
 		"kscreen-doctor": f.kscreen, "pactl": f.pactl, "busctl": f.busctl, "plasma-apply-colorscheme": f.colors,
+		"haled": func(a []string) (string, error) { f.carried = append(f.carried, a[1]); return "", nil },
 		"bwrap": func(a []string) (string, error) { return "sandboxed: " + a[len(a)-1], nil }, "btrfs": f.btrfs,
 		"ss": func([]string) (string, error) {
 			return "tcp   LISTEN 0      4096     127.0.0.53%lo:53       0.0.0.0:*    users:((\"systemd-resolve\",pid=871,fd=22))\n" +

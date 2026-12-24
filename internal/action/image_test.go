@@ -67,6 +67,56 @@ func TestUpdatesOnTheirOwn(t *testing.T) {
 	}
 }
 
+// Before another version is chosen, it gets the people, passwords and settings of
+// now. When that fails, nothing is chosen.
+func TestGoingBackTakesPeopleAlong(t *testing.T) {
+	rollback := api.Request{Tool: toolPackages, Action: "bootc_rollback"}
+	f := newFake(t)
+	f.image = "2/3/1/"
+	_, p, err := plan(t, f, rollback, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(p.Rows, func(r api.Row) bool {
+		return strings.Contains(r.Text.TR, "Dosyaların, uygulamaların, parolan ve ayarların kalır.") &&
+			strings.Contains(r.Text.EN, "Your files, apps, password and settings stay.")
+	}) {
+		t.Errorf("the screen does not say what stays: %+v", p.Rows)
+	}
+	good := f.programs["haled"]
+	f.programs["haled"] = func([]string) (string, error) {
+		return "", &ExitError{Code: 1, Text: "passwd: deniz is there twice"}
+	}
+	var problem *Problem
+	if _, err := do(t, p); !errors.As(err, &problem) || !strings.Contains(problem.Text.TR, "hiçbir şey değiştirilmedi") || !strings.Contains(problem.Output, "twice") {
+		t.Errorf("got %v", err)
+	}
+	sentence(t, problem.Text)
+	if f.image != "2/3/1/" || slices.ContainsFunc(f.ran, func(p Program) bool { return p.Name == "bootc-rollback" }) {
+		t.Errorf("another version was chosen all the same: %s", f.image)
+	}
+	f.programs["haled"] = good
+	res, err := do(t, p)
+	if err != nil || f.image != "2//1/!" || !slices.Equal(f.carried, []string{"11111111.0"}) {
+		t.Fatal(err, f.image, f.carried)
+	}
+	// Changing one's mind before the restart touches nothing else.
+	if _, p, err = plan(t, f, *res.Back, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := do(t, p); err != nil || f.image != "2//1/" || len(f.carried) != 1 {
+		t.Fatal(err, f.image, f.carried)
+	}
+	// After the restart the newer one is the other one, and gets what is true now.
+	f.image = "1//2/"
+	if _, p, err = plan(t, f, *res.Back, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := do(t, p); err != nil || f.image != "1//2/!" || !slices.Equal(f.carried, []string{"11111111.0", "22222222.0"}) {
+		t.Fatal(err, f.image, f.carried)
+	}
+}
+
 // Looking for a new version says what there is and changes nothing.
 func TestCheck(t *testing.T) {
 	for state, want := range map[string]string{

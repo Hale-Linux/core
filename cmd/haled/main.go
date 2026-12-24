@@ -21,6 +21,7 @@ import (
 
 	"github.com/Hale-Linux/core/internal/action"
 	"github.com/Hale-Linux/core/internal/api"
+	"github.com/Hale-Linux/core/internal/carry"
 	"github.com/Hale-Linux/core/internal/computer"
 	"github.com/Hale-Linux/core/internal/engine"
 	"github.com/Hale-Linux/core/internal/id"
@@ -52,6 +53,8 @@ func main() {
 		fmt.Println("haled", version.Version)
 	case flag.Arg(0) == "restore":
 		err = restoreHome(log)
+	case flag.Arg(0) == "carry" && flag.NArg() <= 2:
+		err = carryOver(log, *root, flag.Arg(1))
 	case flag.NArg() > 0:
 		err = fmt.Errorf("unknown argument %q", flag.Arg(0))
 	default:
@@ -207,6 +210,23 @@ func watchLogins(ctx context.Context, conn *dbus.Conn, e *engine.Engine) {
 			}
 		}
 	}()
+}
+
+// carryOver takes people and settings into another version of the system, or into
+// all others when none is named.
+func carryOver(log *slog.Logger, root, name string) error {
+	syscall.Umask(0o077)
+	if err := carry.Writable(root); err != nil {
+		return err
+	}
+	if name != "" {
+		return carry.To(root, name)
+	}
+	n, err := carry.Everywhere(root)
+	if err == nil {
+		log.Info("people and settings are the same in every version of the system", "others", n)
+	}
+	return err
 }
 
 // restoreHome brings a home folder back while the computer starts.

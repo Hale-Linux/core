@@ -1,0 +1,13 @@
+[Unit]
+Description=Take a change of people or rules into every version of the system
+Documentation=https://github.com/Hale-Linux/core
+RequiresMountsFor=/sysroot /etc /var
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/hale/haled carry
+TimeoutStartSec=1min
+Nice=10
+ProtectHome=yes
+PrivateNetwork=yes

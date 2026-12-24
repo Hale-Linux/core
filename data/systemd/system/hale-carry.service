@@ -1,0 +1,23 @@
+# Every version of the system has an /etc of its own, as it was when that version
+# ran last. When the computer goes down, the people, passwords and settings of
+# this one are written into the others: whoever chooses an older version in the
+# boot menu finds everything as it is now.
+[Unit]
+Description=Keep people and settings the same in every version of the system
+Documentation=https://github.com/Hale-Linux/core
+DefaultDependencies=no
+ConditionPathExists=/run/ostree-booted
+RequiresMountsFor=/sysroot /etc /var
+# All of its work is done when it stops: after everybody who could still change
+# something, and before a new version that waits gets its /etc made of this one.
+After=local-fs.target ostree-finalize-staged.service
+Before=sysinit.target shutdown.target
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStop=/usr/libexec/hale/haled carry
+TimeoutStopSec=1min
+ProtectHome=yes
+PrivateNetwork=yes
