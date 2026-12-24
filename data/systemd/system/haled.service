@@ -1,5 +1,5 @@
-# Started by its sockets and by the bus when somebody needs it. It leaves again
-# after a few minutes without work.
+# Started by its sockets and by the bus when somebody needs it. It stays as long as
+# somebody is logged in, to know whose screen was locked, and leaves after that.
 [Unit]
 Description=Changes this computer, with your approval
 Documentation=https://github.com/Hale-Linux/core
