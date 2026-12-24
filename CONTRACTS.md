@@ -309,6 +309,23 @@ end, with the whole answer, `error` the end, with a sentence that says what did 
 * `Chats`, `History` and `DeleteChat` start Memo when it sleeps (up to 22 seconds, then `NotReady`), so ask for them when somebody opens the panel and not at login.
 * Signal `ChatsChanged()`: after a request began or ended, after `DeleteChat`, and when Memo rests again after work of its own window. A chat deleted or renamed in that window while Memo rests is only seen the next time. The assistant itself gets `NotAllowed` for these methods.
 
+**Other assistants.** The person can talk to Claude, Codex and others instead of Memo. Memo runs them and stays connected to them with its tools, so everything
+else in this chapter is the same for all.
+
+* Property `Assistants` s, with change signal: `[{"id": "memo | claude-code | codex | …", "name": "Claude", "state": "ready | sign-in | missing", "main": true}]`. `memo` is always
+  first and always there, exactly one is `main`. It is as Memo last said it, also while Memo sleeps; no program is started to find out.
+* `SetAssistant(s id)` chooses the main one: for every new chat, of the field and of the panel, also after a restart. A chat that is there keeps its own, so the next `Ask` begins a
+  new chat when the last one belongs to another assistant; the word `devam` still goes on with the last chat and the assistant of that chat. An id that is not in the list is `Unknown`, one that is not
+  `ready` is `NotReady`.
+* `PrepareAssistant(s id)` opens the place in the window of Memo where it is installed or signed in.
+* `AskIn` with an empty chat uses the main one. `AskWith(s assistant, s text, as pictures) → s id` begins a new chat with a chosen one and does not change the main one.
+  `Chats`, `History` and `Current` have `"assistant": "id"`. A chat never changes its assistant.
+* When the assistant of a chat cannot be used at the moment of asking, the request ends in `error`, with a sentence that says so and what to do. It never goes to another one:
+  what a person writes would reach another company.
+* Whatever touches the system goes through Memo's tools to haled and, where needed, to the approval screen. haled refuses a program that another assistant or a command of one started and that asks
+  it directly. All that run below `memo.service` get `NotAllowed` for the same methods as Memo, and for `SetAssistant`, `PrepareAssistant` and `AskWith`. A question that an assistant
+  asks the person itself comes through `pending` and is answered with `Decide`.
+
 In `Flow` a request to the assistant is an event with `actor` `memo`, `tool` `ask`, an empty `undo`, the
 request as `title` and the first sentences of the answer as `detail`.
 
