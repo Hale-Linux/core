@@ -23,7 +23,7 @@ var kinds = []kind{
 		toolDesktop + ".theme_apply", toolDesktop + ".kwin_tile"}},
 	{text.New("Ayrı bir ortamda komut çalıştırmak", "Running commands in a separate place"), []string{toolPackages + ".distrobox_create", toolPackages + ".distrobox_exec", toolNetwork + ".sandbox_run"}},
 	{text.New("Dosyaların için geri dönüş noktası almak", "Making a restore point of your files"), []string{toolSnapshots + ".create"}},
-	{text.New("Servisler", "Services"), []string{toolServices + ".start", toolServices + ".stop", toolServices + ".restart", toolServices + ".enable", toolServices + ".disable"}},
+	{text.New("Hizmetler", "Services"), []string{toolServices + ".start", toolServices + ".stop", toolServices + ".restart", toolServices + ".enable", toolServices + ".disable"}},
 	{text.New("Güvenlik duvarı", "Firewall"), []string{toolNetwork + ".firewall_add_port"}},
 	{text.New("Sistemin sürümü", "The version of the system"), []string{toolPackages + ".bootc_upgrade", toolPackages + ".bootc_rollback"}},
 	{text.New("Geri alınamayan ya da korunan işler", "What cannot be undone or is protected"), []string{toolSnapshots + ".rollback"}},

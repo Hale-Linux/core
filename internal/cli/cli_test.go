@@ -190,6 +190,33 @@ func TestActs(t *testing.T) {
 	}
 }
 
+// In a terminal one line says how far a download is, and goes when it is over.
+func TestShowsProgress(t *testing.T) {
+	at := func(state string, p *api.Progress) api.Event {
+		e := event("U", state, "no", "Sistem güncellemesi indiriliyor", "Downloading the system update")
+		e.Detail, e.Progress = text.New("Sürüm 45.2 indiriliyor.", "Downloading version 45.2."), p
+		return e
+	}
+	done := event("U", api.StateDone, "yes", "Sistem güncellemesi hazır", "The system update is ready")
+	d := &desk{answer: api.Answer{Status: api.StatusRunning, SnapshotID: "U"}, life: []api.Event{at(api.StateRunning, nil), at(api.StateRunning, &api.Progress{Part: 0.05}),
+		at(api.StateRunning, &api.Progress{Part: 0.42, ETA: 130}), at(api.StateRunning, &api.Progress{Part: 0.999, ETA: 3}), done}}
+	for terminal, want := range map[bool]string{
+		false: "◔ Downloading the system update. Downloading version 45.2.\n○ The system update is ready. It is running.\n",
+		true: "◔ Downloading the system update. Downloading version 45.2.\n" + wipe + "  5%" + wipe + "  42%, about 3 minutes left" + wipe + "  99%, less than a minute left" +
+			wipe + "○ The system update is ready. It is running.\n",
+	} {
+		var o, e bytes.Buffer
+		a := App{Out: &o, Err: &e, Lang: "en", Terminal: terminal, System: func() (System, error) { return d, nil }}
+		if code := a.Run(t.Context(), []string{"update"}); code != 0 || o.String() != want {
+			t.Errorf("terminal %v: exit code %d, got\n%q\nwant\n%q", terminal, code, o.String(), want)
+		}
+	}
+	a := App{Lang: "tr"}
+	if got := a.progress(api.Progress{Part: 0.42, ETA: 130}); got != "%42, yaklaşık 3 dakika kaldı" {
+		t.Errorf("got %q", got)
+	}
+}
+
 // Ctrl+C while something waits withdraws it.
 func TestInterrupt(t *testing.T) {
 	d := &desk{answer: api.Answer{Status: api.StatusPending, SnapshotID: "U"}, life: []api.Event{event("U", api.StateWaiting, "no", "Bekliyor", "")}}

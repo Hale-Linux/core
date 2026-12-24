@@ -31,6 +31,7 @@ func (a *App) see(ctx context.Context, s System, answer api.Answer) error {
 		return nil
 	}
 	var last api.Event
+	clear := "" // what takes away the line with the progress
 	e, err := s.Follow(ctx, answer.SnapshotID, func(e api.Event) {
 		line := e.Title.In(a.Lang)
 		if d := e.Detail.In(a.Lang); d != "" {
@@ -40,10 +41,16 @@ func (a *App) see(ctx context.Context, s System, answer api.Answer) error {
 			line += " " + howToApprove.In(a.Lang)
 		}
 		if e.State != last.State || e.Detail != last.Detail {
-			fmt.Fprintln(a.Out, ring(e.State)+" "+line)
+			fmt.Fprintln(a.Out, clear+ring(e.State)+" "+line)
+			clear = ""
+		}
+		if e.Progress != nil && a.Terminal { // one line that changes in its place
+			fmt.Fprint(a.Out, wipe+"  "+a.progress(*e.Progress))
+			clear = wipe
 		}
 		last = e
 	})
+	fmt.Fprint(a.Out, clear)
 	if ctx.Err() != nil {
 		// Whoever presses Ctrl+C does not want it any more.
 		late, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
@@ -60,6 +67,23 @@ func (a *App) see(ctx context.Context, s System, answer api.Answer) error {
 		return &problem{code: bad}
 	}
 	return nil
+}
+
+// wipe goes back to the start of a line in a terminal and empties it.
+const wipe = "\r\x1b[K"
+
+// progress says how far a download is.
+func (a *App) progress(p api.Progress) string {
+	part := int(100 * p.Part)
+	line := a.in(fmt.Sprintf("%%%d", part), fmt.Sprintf("%d%%", part))
+	switch minutes := (p.ETA + 59) / 60; {
+	case p.ETA == 0:
+	case minutes == 1:
+		line += a.in(", bir dakikadan az kaldı", ", less than a minute left")
+	default:
+		line += a.in(fmt.Sprintf(", yaklaşık %d dakika kaldı", minutes), fmt.Sprintf(", about %d minutes left", minutes))
+	}
+	return line
 }
 
 // confirm asks before something happens. Without a terminal the answer is yes:
