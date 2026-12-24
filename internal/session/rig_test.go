@@ -32,7 +32,8 @@ type rig struct {
 	board    *board
 	desk     *desk
 	home     string
-	wake     error // what waking the assistant ends with
+	lang     string // tr unless a test says otherwise
+	wake     error  // what waking the assistant ends with
 	woken    int
 	windows  []string // chat and token of each time the window was opened
 	status   func() (Model, error)
@@ -77,7 +78,7 @@ func setUp(t *testing.T, before ...func(*rig)) *rig {
 		r.place = r.pretend()
 	}
 	r.Live = NewLive(ctx, Parts{
-		Lang: "tr", UID: deniz, Log: slog.New(slog.NewTextHandler(&locked{b: &out}, nil)), Now: r.clock, Out: r.out, System: r.system, Notices: r.board, Diary: diary,
+		Lang: orElse(r.lang, "tr"), UID: deniz, Log: slog.New(slog.NewTextHandler(&locked{b: &out}, nil)), Now: r.clock, Out: r.out, System: r.system, Notices: r.board, Diary: diary,
 		State: filepath.Join(dir, "state"), Copies: filepath.Join(dir, "pictures"), Design: filepath.Join(dir, "config", "hale", "look.json"),
 		Pace: Pace{FailureShows: 400 * time.Millisecond, NotSeen: 60 * time.Millisecond, SameTopic: Normal.SameTopic, Aftermath: 20 * time.Millisecond, Settled: 10 * time.Millisecond, AfterLogin: time.Millisecond, News: time.Millisecond},
 		Looks: &Looks{Files: []string{filepath.Join(dir, "kdeglobals")}, Names: names, Now: time.Now, Run: func(_ context.Context, name string, args ...string) error {

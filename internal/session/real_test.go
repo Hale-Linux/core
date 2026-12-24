@@ -158,7 +158,7 @@ func TestRealApproval(t *testing.T) {
 	if now.State != done || now.Answer != "Bluetooth yeniden başlatıldı, kulaklığını şimdi bağlayabilirsin." || now.Pending != nil {
 		t.Errorf("the end: %+v", now)
 	}
-	if len(now.Steps) != 1 || now.Steps[0].Name != "Yeniden başlattı" || now.Steps[0].State != done {
+	if len(now.Steps) != 1 || now.Steps[0].Name != "Bluetooth’u yeniden başlattı" || now.Steps[0].State != done {
 		t.Errorf("the steps: %+v", now.Steps)
 	}
 	if !slices.Equal(r.computer.Done(), []string{"restart bluetooth.service"}) {

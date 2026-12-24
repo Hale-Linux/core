@@ -150,8 +150,7 @@ func TestNeverAnotherAssistant(t *testing.T) {
 		{"en", "sign-in", "You need to sign in to Claude, so your request was not sent."},
 		{"en", "", "Claude is not installed on this computer, so your request was not sent."},
 	} {
-		r := withOthers(t)
-		r.Lang = one.lang
+		r := withOthers(t, func(r *rig) { r.lang = one.lang })
 		r.choose("claude-code")
 		r.end(r.ask("bir"))
 		r.memo.Becomes("claude-code", one.state)
