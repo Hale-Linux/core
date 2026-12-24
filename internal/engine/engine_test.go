@@ -395,6 +395,35 @@ func TestProgress(t *testing.T) {
 	}
 }
 
+// What only looks has no event. Its result waits a moment for whoever was told that
+// it takes longer.
+func TestSlowLook(t *testing.T) {
+	b := newBench(t)
+	b.Newer, b.Server = "45.2", make(chan struct{})
+	check := api.Request{Tool: "sys_package_env", Action: "bootc_check"}
+	soon := Wait{Hold: 20 * time.Millisecond, Fresh: true}
+	if a, err := b.Submit(t.Context(), person, check, soon); err != nil || a.Status != api.StatusRunning {
+		t.Fatalf("got %+v, %v", a, err)
+	}
+	b.Server <- struct{}{} // answers this one and no other
+	eventually(t, "it has looked", func() bool {
+		a, err := b.Submit(t.Context(), person, check, soon)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return a.Status == api.StatusOK && a.Text.TR == "Yeni bir sürüm var: 45.2."
+	})
+	if n := len(b.Events(person, 10, 0)); n != 0 || b.Busy() {
+		t.Errorf("%d events", n)
+	}
+	b.Times.Look = 0
+	if a, _ := b.Submit(t.Context(), person, check, soon); a.Status != api.StatusRunning {
+		t.Fatalf("got %+v", a)
+	}
+	b.Server <- struct{}{}
+	eventually(t, "an old result is forgotten", func() bool { return !b.Busy() })
+}
+
 func TestRootIsNotAsked(t *testing.T) {
 	b := newBench(t)
 	root := Caller{UID: 0, Actor: api.ActorSystem}

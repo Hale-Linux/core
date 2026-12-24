@@ -24,6 +24,7 @@ var Requests = []api.Request{
 	{Tool: "sys_package_env", Action: "distrobox_create", Args: args{"name": "korteks-python-ai", "template": "python-ai", "command": ""}},
 	{Tool: "sys_package_env", Action: "distrobox_exec", Args: args{"name": "korteks-go", "command": "cd ~/proje && go test ./... | tail -5"}},
 	{Tool: "sys_package_env", Action: "bootc_status"},
+	{Tool: "sys_package_env", Action: "bootc_check"},
 	{Tool: "sys_package_env", Action: "bootc_upgrade"},
 	{Tool: "sys_package_env", Action: "bootc_rollback"},
 	{Tool: "sys_btrfs_snapshot", Action: "create", Args: args{"label": "Tema değişikliğinden önce"}},

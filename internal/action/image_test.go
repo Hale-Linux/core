@@ -1,6 +1,7 @@
 package action
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -8,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Hale-Linux/core/internal/api"
+	"github.com/Hale-Linux/core/internal/policy"
 )
 
 // An update that came by itself and was not wanted does not come back by itself.
@@ -62,6 +64,42 @@ func TestUpdatesOnTheirOwn(t *testing.T) {
 	f.image = "2//1/3!"
 	if upgrade(f, 0).Nothing.Empty() {
 		t.Error("an update would push aside the version that somebody chose for the next start")
+	}
+}
+
+// Looking for a new version says what there is and changes nothing.
+func TestCheck(t *testing.T) {
+	for state, want := range map[string]string{
+		"1///":  "Sistem güncel, sürüm 45.1.",
+		"1///2": "Yeni bir sürüm var: 45.2.",
+		"1/2//": "Sürüm 45.2 hazır, bilgisayarı yeniden başlatınca geçer.",
+	} {
+		f := newFake(t)
+		f.image = state
+		d, p, err := plan(t, f, api.Request{Tool: toolPackages, Action: "bootc_check"}, false)
+		if err != nil || d.Tier != policy.Read {
+			t.Fatal(d.Tier, err)
+		}
+		res, err := do(t, p)
+		if err != nil || res.Detail.TR != want || !strings.Contains(res.Output, `"running":{`) || f.image != state {
+			t.Errorf("%s: got %+v, %v, now %s", state, res, err, f.image)
+		}
+		sentence(t, res.Detail)
+		if !slices.ContainsFunc(f.ran, func(p Program) bool { return slices.Contains(p.Args, "--check") }) {
+			t.Errorf("%s: nobody asked the server", state)
+		}
+	}
+	f := newFake(t)
+	f.programs["bootc"] = func([]string) (string, error) {
+		return "", &ExitError{Code: 1, Text: "error: Creating importer: failed to invoke method OpenImage: pinging container registry ghcr.io: dial tcp: lookup ghcr.io: no such host"}
+	}
+	_, p, err := plan(t, f, api.Request{Tool: toolPackages, Action: "bootc_check"}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var problem *Problem
+	if _, err := do(t, p); !errors.As(err, &problem) || problem.Text.Empty() {
+		t.Errorf("got %v", err)
 	}
 }
 

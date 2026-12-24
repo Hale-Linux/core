@@ -20,6 +20,7 @@ var digestArg = Arg{Name: "digest", Required: true, Check: digest}
 // The system itself is one image that is replaced as a whole.
 var system = []*Def{
 	{Tool: toolPackages, Name: "bootc_status", Tier: policy.Read, Plan: imageStatus},
+	{Tool: toolPackages, Name: "bootc_check", Tier: policy.Read, Limit: 2 * time.Minute, Plan: imageCheck},
 	{Tool: toolPackages, Name: "bootc_upgrade", Tier: policy.System, Lane: "image", Limit: 2 * time.Hour, Plan: imageUpgrade,
 		Before: Titles{Doing: text.New("Yeni sürüm aranıyor", "Looking for a new version"), Done: text.New("Yeni sürüm arandı", "Looked for a new version"),
 			Failed: text.New("Yeni sürüm aranamadı", "Could not look for a new version"), Refused: upgradeTitles.Refused}},
@@ -111,6 +112,17 @@ func readImages(ctx context.Context, w *World) (*images, error) {
 	return i, nil
 }
 
+// news is what there is to say about new versions.
+func (i *images) news() text.T {
+	switch {
+	case i.Newer != nil:
+		return text.New("Yeni bir sürüm var: %s.", "There is a new version: %s.").With(i.Newer.label())
+	case i.Next != nil:
+		return text.New("Sürüm %s hazır, bilgisayarı yeniden başlatınca geçer.", "Version %s is ready and starts with the next restart.").With(i.Next.label())
+	}
+	return text.New("Sistem güncel, sürüm %s.", "The system is up to date, version %s.").With(i.Running.label())
+}
+
 func (i *images) json() string {
 	raw, err := json.Marshal(i)
 	if err != nil {
@@ -130,13 +142,35 @@ func imageStatus(ctx context.Context, w *World, _ Call) (*Plan, error) {
 		}}, nil
 }
 
+// askServer looks for a new version. Only a description of it is downloaded.
+func askServer(ctx context.Context, w *World) error {
+	if _, err := w.Programs.Run(ctx, Program{Name: "bootc-check", Args: []string{"/usr/bin/bootc", "upgrade", "--check"}}); err != nil {
+		return failure(err, "Güncelleme sunucusuna ulaşılamadı.", "The update server cannot be reached.")
+	}
+	return nil
+}
+
+func imageCheck(_ context.Context, w *World, _ Call) (*Plan, error) {
+	return &Plan{Titles: looking("Yeni sürüm aranacak", "Look for a new version"), Undo: undoNil,
+		Do: func(ctx context.Context, _ Tell) (Result, error) {
+			if err := askServer(ctx, w); err != nil {
+				return Result{}, err
+			}
+			i, err := readImages(ctx, w)
+			if err != nil {
+				return Result{}, err
+			}
+			return Result{Output: i.json(), Detail: i.news()}, nil
+		}}, nil
+}
+
 var upgradeTitles = Titles{text.New("Sistem güncellenecek", "The system will be updated"), text.New("Sistem güncellemesi indiriliyor", "Downloading the system update"),
 	text.New("Sistem güncellemesi hazır", "The system update is ready"), text.New("Sistem güncellenemedi", "The system could not be updated"), text.New("Sistem güncellenmedi", "The system was not updated")}
 
 func imageUpgrade(ctx context.Context, w *World, c Call) (*Plan, error) {
 	if !c.Again {
-		if _, err := w.Programs.Run(ctx, Program{Name: "bootc-check", Args: []string{"/usr/bin/bootc", "upgrade", "--check"}}); err != nil {
-			return nil, failure(err, "Güncelleme sunucusuna ulaşılamadı.", "The update server cannot be reached.")
+		if err := askServer(ctx, w); err != nil {
+			return nil, err
 		}
 	}
 	i, err := readImages(ctx, w)
@@ -145,10 +179,7 @@ func imageUpgrade(ctx context.Context, w *World, c Call) (*Plan, error) {
 	}
 	plan := &Plan{Titles: upgradeTitles, Undo: api.PendingUndo{Possible: true, Text: text.New("Evet, şimdiki sürüm bilgisayarda kalır.", "Yes, the current version stays on the computer.")}}
 	if i.Newer == nil {
-		plan.Nothing = text.New("Sistem güncel, sürüm %s.", "The system is up to date, version %s.").With(i.Running.label())
-		if i.Next != nil {
-			plan.Nothing = text.New("Sürüm %s hazır, bilgisayarı yeniden başlatınca geçer.", "Version %s is ready and starts with the next restart.").With(i.Next.label())
-		}
+		plan.Nothing = i.news()
 		return plan, nil
 	}
 	want := *i.Newer

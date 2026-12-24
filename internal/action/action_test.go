@@ -94,6 +94,7 @@ func TestEveryAction(t *testing.T) {
 		{pkg, "distrobox_create", args{"name": "korteks-go", "template": "go"}, nil, "korteks-go çalışma ortamı kuruldu", "", "is ready", true},
 		{pkg, "distrobox_exec", args{"name": "go", "command": "go version"}, func(f *fake) { f.boxes = []string{"go"} }, "go ortamında bir komut çalıştı", "", "ran go version", false},
 		{pkg, "bootc_status", nil, nil, "", "", `"version":"45.1"`, false},
+		{pkg, "bootc_check", nil, nil, "", "", `"available":{`, false},
 		{pkg, "bootc_upgrade", nil, nil, "Sistem güncellemesi hazır", "", `"next"`, true},
 		{pkg, "bootc_rollback", nil, nil, "Önceki sürüm seçildi", "", `"goes_back":true`, true},
 

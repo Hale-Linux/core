@@ -70,7 +70,7 @@ requests. Also: `GET /v1/health`, `POST /v1/rollback {"snapshot_id"}`,
 |---|---|
 | `sys_btrfs_snapshot` | `create` label?, `list`, `diff` base_id target_id?, `rollback` snapshot_id; all: target_subvol? (only `home`, the system has versions instead) |
 | `sys_systemd_manage` | `status`, `logs` (lines? up to 500), `start`, `stop`, `restart`, `enable`, `disable`; all: unit (a service, socket, timer or path, of the system or else of the person) |
-| `sys_package_env` | `flatpak_install`, `flatpak_remove` app_id; `distrobox_create` name template (`go`, `rust`, `python-ai`, `node`, `flutter`); `distrobox_exec` name command; `bootc_status`, `bootc_upgrade`, `bootc_rollback` |
+| `sys_package_env` | `flatpak_install`, `flatpak_remove` app_id; `distrobox_create` name template (`go`, `rust`, `python-ai`, `node`, `flutter`); `distrobox_exec` name command; `bootc_status`, `bootc_check` (looks for a new version, downloads nothing), `bootc_upgrade`, `bootc_rollback` |
 | `sys_kde_control` | `display_set` output? and mode? (`2560x1440@144`) scale? (0.5 to 4) hdr? vrr? (`never`, `always`, `automatic`); `audio_route` node_id (a device or a part of its name; anything else is answered with the list); `power_profile` profile (`power-saver`, `balanced`, `performance`); `theme_apply` scheme (`night`, `day`, `auto` or a colour scheme); `kwin_tile` layout (`left`, `right`, `top`, `bottom`, the four corners such as `top-left`, `maximize`, `center`, `columns`, `grid`) |
 | `sys_gpu_model_orchestrator` | `gpu_telemetry` |
 | `sys_network_security` | `audit`; `firewall_add_port` port (`8080/tcp`, `6881-6889/udp`); `sandbox_run` command work_dir? allow_net? |

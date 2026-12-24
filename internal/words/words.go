@@ -73,6 +73,7 @@ var system = map[string]Phrase{
 	"sys_package_env/distrobox_create": p("Çalışma ortamı kuruyor", "Çalışma ortamı kurdu", "Setting up a workspace", "Set up a workspace"),
 	"sys_package_env/distrobox_exec":   p("Komut çalıştırıyor", "Komut çalıştırdı", "Running a command", "Ran a command"),
 	"sys_package_env/bootc_status":     p("Sistem sürümüne bakıyor", "Sistem sürümüne baktı", "Checking the system version", "Checked the system version"),
+	"sys_package_env/bootc_check":      p("Yeni sürüm arıyor", "Yeni sürüm aradı", "Looking for a new version", "Looked for a new version"),
 	"sys_package_env/bootc_upgrade":    p("Güncellemeyi indiriyor", "Güncellemeyi hazırladı", "Downloading the update", "Prepared the update"),
 	"sys_package_env/bootc_rollback":   p("Önceki sürüme dönüyor", "Önceki sürümü seçti", "Going back a version", "Chose the previous version"),
 
