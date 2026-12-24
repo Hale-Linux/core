@@ -1,10 +1,13 @@
 package session
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -97,4 +100,41 @@ func TestUpdateFromBeforeTheLoginIsTold(t *testing.T) {
 	silent(login("", undone), "it was cancelled")
 	silent(login("", back, ready), "somebody went back")
 	silent(login("", version("ASKED", "45.2", api.ActorUser, hours(1))), "somebody asked for it")
+}
+
+// busy is a haled that does not answer when it is asked for the first time.
+type busy struct {
+	*haled
+	asked atomic.Int32
+}
+
+func (b *busy) Events(ctx context.Context, limit int, before int64) ([]api.Event, error) {
+	if b.asked.Add(1) == 1 {
+		return nil, errors.New("no answer in time")
+	}
+	return b.haled.Events(ctx, limit, before)
+}
+
+// A computer that has much to do after the login may not answer at once, and then no
+// change comes that would make the session look again.
+func TestUpdateIsToldWhenTheFirstLookFails(t *testing.T) {
+	r := setUp(t, func(r *rig) {
+		r.haled.events = []api.Event{version("READY", "45.2", api.ActorSystem, time.Now().Add(-time.Hour))}
+		r.system = &busy{haled: r.haled}
+	})
+	r.soon("the message", func() bool { return slices.Equal(r.board.all(), []string{told("45.2")}) })
+}
+
+// The clock can be hours behind until the computer has reached the network, such as
+// next to a Windows. What seems to happen later than now was before the start.
+func TestUpdateThatRunsIsNotToldWhileTheClockIsWrong(t *testing.T) {
+	r := setUp(t, func(r *rig) {
+		r.haled.events = []api.Event{version("RUNS", "45.2", api.ActorSystem, time.Now().Add(-time.Hour))}
+		r.shift.Store(int64(-5 * time.Hour))
+		r.booted = func() time.Time { return r.clock().Add(-time.Minute) }
+	})
+	time.Sleep(100 * time.Millisecond)
+	if got := r.board.all(); len(got) > 0 {
+		t.Errorf("it runs already: %q", got)
+	}
 }

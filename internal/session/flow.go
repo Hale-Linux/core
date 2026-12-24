@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/Hale-Linux/core/internal/api"
 	"github.com/Hale-Linux/core/internal/atomicfile"
@@ -85,37 +86,45 @@ func (l *Live) followUpdates() {
 	file := filepath.Join(l.State, "update-told")
 	raw, _ := os.ReadFile(file)
 	told := string(raw)
-	look := func() {
+	look := func() (looked bool) {
 		ctx, cancel := context.WithTimeout(l.ctx, busLimit)
 		defer cancel()
 		// A download can take hours, and much can happen meanwhile.
 		events, err := l.System.Events(ctx, 50, 0)
 		if err != nil {
 			l.Log.Warn("the events of the system cannot be read", "error", err)
-			return
+			return false
 		}
 		// The last thing that changed which version starts next.
 		i := slices.IndexFunc(events, func(e api.Event) bool { return strings.HasPrefix(e.Action, "bootc_") && e.Undo != api.UndoNo })
 		if i < 0 {
-			return
+			return true
 		}
 		e := events[i]
-		// What got ready before the computer started runs by now.
-		waits := e.Action == "bootc_upgrade" && e.State == api.StateDone && e.Time >= l.Booted().UnixMilli()
+		// What got ready before the computer started runs by now. So does what seems to lie
+		// ahead: the clock can be hours behind until the computer has reached the network.
+		began := time.UnixMilli(e.Time)
+		waits := e.Action == "bootc_upgrade" && e.State == api.StateDone && !began.Before(l.Booted()) && !began.After(l.Now())
 		if !waits || e.Actor != api.ActorSystem || e.Detail.EN == told {
-			return
+			return true
 		}
 		if !l.tell("", notify.Message{Title: e.Title.In(l.Lang), Text: e.Detail.In(l.Lang)}, func(string, string) {}) {
-			return
+			return false
 		}
 		told = e.Detail.EN // it names the version
 		if err := errors.Join(os.MkdirAll(l.State, 0o700), atomicfile.Write(file, []byte(told), 0o600)); err != nil {
 			l.Log.Warn("the message about the update will come again after the next login", "error", err)
 		}
+		return true
 	}
 	l.sleep(l.Pace.AfterLogin)
-	look()
-	l.announce(l.news, l.Pace.News, look)
+	poke(l.news)
+	l.announce(l.news, l.Pace.News, func() {
+		// A computer that has much to do may not answer, and no other news may follow.
+		for wait := l.Pace.News; !look() && l.ctx.Err() == nil && wait <= 100*l.Pace.News; wait *= 4 {
+			l.sleep(wait)
+		}
+	})
 }
 
 // waits tells whether something still waits for approval.

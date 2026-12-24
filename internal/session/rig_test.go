@@ -42,6 +42,7 @@ type rig struct {
 	system   System       // instead of haled
 	place    *Place       // instead of memo
 	shift    atomic.Int64 // of the clock, in nanoseconds
+	booted   func() time.Time
 }
 
 const deniz = 1000
@@ -77,9 +78,12 @@ func setUp(t *testing.T, before ...func(*rig)) *rig {
 	if r.place == nil {
 		r.place = r.pretend()
 	}
+	if r.booted == nil {
+		r.booted = func() time.Time { return time.Now().Add(-2 * time.Hour) }
+	}
 	r.Live = NewLive(ctx, Parts{
 		Lang: orElse(r.lang, "tr"), UID: deniz, Log: slog.New(slog.NewTextHandler(&locked{b: &out}, nil)), Now: r.clock, Out: r.out, System: r.system, Notices: r.board, Diary: diary,
-		State: filepath.Join(dir, "state"), Booted: func() time.Time { return time.Now().Add(-2 * time.Hour) }, Copies: filepath.Join(dir, "pictures"), Design: filepath.Join(dir, "config", "hale", "look.json"),
+		State: filepath.Join(dir, "state"), Booted: r.booted, Copies: filepath.Join(dir, "pictures"), Design: filepath.Join(dir, "config", "hale", "look.json"),
 		Pace: Pace{FailureShows: 400 * time.Millisecond, NotSeen: 60 * time.Millisecond, SameTopic: Normal.SameTopic, Aftermath: 20 * time.Millisecond, Settled: 10 * time.Millisecond, AfterLogin: time.Millisecond, News: time.Millisecond},
 		Looks: &Looks{Files: []string{filepath.Join(dir, "kdeglobals")}, Names: names, Now: time.Now, Run: func(_ context.Context, name string, args ...string) error {
 			if name == "plasma-apply-lookandfeel" {
