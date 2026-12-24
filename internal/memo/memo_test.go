@@ -8,8 +8,10 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -142,7 +144,7 @@ func TestSendStops(t *testing.T) {
 	select {
 	case <-gone:
 	case <-time.After(5 * time.Second):
-		t.Error("the assistant goes on")
+		t.Error("Memo goes on")
 	}
 }
 
@@ -167,5 +169,57 @@ func TestFollowAndCalls(t *testing.T) {
 	}
 	if _, err := server(t, "/api/send/stream", "data: "+strings.Repeat("x", maxLine+10)).Send(t.Context(), "c", "m", &diary{}); err == nil {
 		t.Error("an endless line was read")
+	}
+}
+
+// An assistant that hangs is not waited for all day.
+func TestSendGivesUp(t *testing.T) {
+	defer func(old time.Duration) { silence = old }(silence)
+	silence = 300 * time.Millisecond
+	for name, speaks := range map[string]bool{"at once": false, "after a word": true} {
+		s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_, _ = io.Copy(io.Discard, r.Body)
+			if speaks {
+				for range 4 { // longer than the limit in all, but never silent for that long
+					_, _ = io.WriteString(w, line(map[string]any{"finish_reason": "heartbeat"}))
+					w.(http.Flusher).Flush()
+					time.Sleep(100 * time.Millisecond)
+				}
+				_, _ = io.WriteString(w, say("A"))
+				w.(http.Flusher).Flush()
+			}
+			<-r.Context().Done()
+		}))
+		d := &diary{}
+		_, err := New(s.URL).Send(t.Context(), "c", "m", d)
+		if !errors.Is(err, ErrSilent) && !strings.Contains(fmt.Sprint(err), "timeout awaiting response headers") {
+			t.Errorf("%s: got %v", name, err)
+		}
+		if speaks != (len(d.lines) == 1) {
+			t.Errorf("%s: heard %v", name, d.lines)
+		}
+		s.Close()
+	}
+}
+
+// The kernel's table of an ordinary computer, with a program of root at 631, one
+// of the person at 8093 and one at every address at 8094.
+const table = `  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode
+   0: 0100007F:0277 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 24519 1 0000000000000000 100 0 0 10 0
+   1: 0100007F:1F9D 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 91375 1 0000000000000000 100 0 0 10 0
+   2: 00000000:1F9E 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1001        0 91376 1 0000000000000000 100 0 0 10 0
+   3: 0100007F:9A2C 0100007F:1F9D 01 00000000:00000000 00:00000000 00000000  1002        0 91377 1 0000000000000000 20 4 30 10 -1
+   4: 0200007F:1F9D 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1003        0 91378 1 0000000000000000 100 0 0 10 0
+`
+
+func TestListeners(t *testing.T) {
+	for at, want := range map[string][]int{"127.0.0.1:631": {0}, "127.0.0.1:8093": {1000}, "127.0.0.1:8094": {1001}, "127.0.0.2:8093": {1003}, "127.0.0.1:39468": nil, "127.0.0.1:1": nil} {
+		if got, err := listeners(strings.NewReader(table), netip.MustParseAddrPort(at)); err != nil || !slices.Equal(got, want) {
+			t.Errorf("%s: %v, %v", at, got, err)
+		}
+	}
+	const six = "x\n 0: 00000000000000000000000001000000:1F9D 00000000000000000000000000000000:0000 0A 00000000:00000000 00:00000000 00000000 1000 0 1 1 0 100 0 0 10 0\n"
+	if got, err := listeners(strings.NewReader(six), netip.MustParseAddrPort("[::1]:8093")); err != nil || !slices.Equal(got, []int{1000}) {
+		t.Errorf("::1: %v, %v", got, err)
 	}
 }

@@ -56,7 +56,7 @@ type Client struct {
 // while nothing happens.
 func New(base string) *Client {
 	return &Client{base: base, http: &http.Client{
-		Transport:     &http.Transport{DisableKeepAlives: true, DisableCompression: true, ResponseHeaderTimeout: 90 * time.Second},
+		Transport:     &http.Transport{DialContext: dial, DisableKeepAlives: true, DisableCompression: true, ResponseHeaderTimeout: silence},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("the assistant does not redirect") },
 	}}
 }

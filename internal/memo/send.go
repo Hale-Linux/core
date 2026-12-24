@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"time"
 )
 
 // States of a step.
@@ -29,6 +30,13 @@ type Step struct {
 	// It is the id for Permit.
 	Ask string
 }
+
+// ErrSilent means that the assistant stopped in the middle without a word.
+var ErrSilent = errors.New("the assistant has gone silent")
+
+// silence is how long the assistant may say nothing. While it works it says at
+// least every ten seconds that it is still there.
+var silence = 90 * time.Second
 
 // Listener hears how a request goes on. Its methods are called one at a time.
 type Listener interface {
@@ -68,19 +76,26 @@ type event struct {
 
 // Send asks for something and returns the whole answer. Ending ctx stops the work.
 func (c *Client) Send(ctx context.Context, chat, message string, l Listener) (string, error) {
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	quiet := time.AfterFunc(silence, func() { cancel(ErrSilent) })
+	defer quiet.Stop()
 	resp, err := c.do(ctx, http.MethodPost, "/api/send/stream", map[string]string{"message": message, "chat_id": chat})
-	if err != nil {
-		return "", err
-	}
-	defer resp.Body.Close()
-	r := reading{l: l, steps: map[string]Step{}}
-	if err := events(resp.Body, r.hear); !errors.Is(err, errEnd) {
-		if ctx.Err() != nil {
-			err = context.Cause(ctx)
+	if err == nil {
+		defer resp.Body.Close()
+		r := reading{l: l, steps: map[string]Step{}}
+		err = events(resp.Body, func(raw []byte) error {
+			quiet.Reset(silence)
+			return r.hear(raw)
+		})
+		if errors.Is(err, errEnd) {
+			return r.said, nil
 		}
-		return "", err
 	}
-	return r.said, nil
+	if ctx.Err() != nil {
+		err = context.Cause(ctx)
+	}
+	return "", err
 }
 
 // reading is one answer on its way.

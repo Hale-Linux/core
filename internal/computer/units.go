@@ -14,12 +14,13 @@ import (
 	"github.com/godbus/dbus/v5"
 
 	"github.com/Hale-Linux/core/internal/action"
+	"github.com/Hale-Linux/core/internal/sd"
 )
 
 const (
-	systemdName = "org.freedesktop.systemd1"
-	systemdPath = dbus.ObjectPath("/org/freedesktop/systemd1")
-	manager     = systemdName + ".Manager"
+	systemdName = sd.Name
+	systemdPath = sd.Path
+	manager     = sd.Manager
 	unitIface   = systemdName + ".Unit"
 	getProperty = "org.freedesktop.DBus.Properties.Get"
 	getAll      = "org.freedesktop.DBus.Properties.GetAll"
@@ -192,45 +193,9 @@ func (u *Units) Change(ctx context.Context, verb, name string) error {
 		}
 		return u.manager().CallWithContext(ctx, manager+".Reload", 0).Err
 	case "start", "stop", "restart":
-		return u.job(ctx, manager+"."+strings.ToUpper(verb[:1])+verb[1:]+"Unit", name)
+		return sd.Job(ctx, u.Conn, strings.ToUpper(verb[:1])+verb[1:]+"Unit", name)
 	}
 	return fmt.Errorf("%q is not something to do with a unit", verb)
-}
-
-// job starts, stops or restarts a unit and waits until systemd is done with it.
-func (u *Units) job(ctx context.Context, method, name string) error {
-	// Listen first: the job may be over before the answer to the call is read.
-	removed := []dbus.MatchOption{dbus.WithMatchObjectPath(systemdPath), dbus.WithMatchInterface(manager), dbus.WithMatchMember("JobRemoved")}
-	signals := make(chan *dbus.Signal, 64)
-	u.Conn.Signal(signals)
-	defer u.Conn.RemoveSignal(signals)
-	if err := u.Conn.AddMatchSignalContext(ctx, removed...); err != nil {
-		return err
-	}
-	defer func() { _ = u.Conn.RemoveMatchSignal(removed...) }()
-	_ = u.manager().CallWithContext(ctx, manager+".Subscribe", 0).Err // an error means that we did this before
-
-	var job dbus.ObjectPath
-	if err := u.manager().CallWithContext(ctx, method, 0, name, "replace").Store(&job); err != nil {
-		return err
-	}
-	for {
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case s, ok := <-signals:
-			if !ok {
-				return errors.New("the connection to the system bus was lost")
-			}
-			if s.Name != manager+".JobRemoved" || len(s.Body) < 4 || s.Body[1] != job {
-				continue
-			}
-			if result, _ := s.Body[3].(string); result != "done" && result != "skipped" {
-				return fmt.Errorf("systemd: %s for %s ended with %q", strings.TrimPrefix(method, manager+"."), name, result)
-			}
-			return nil
-		}
-	}
 }
 
 func str(v dbus.Variant) string {
