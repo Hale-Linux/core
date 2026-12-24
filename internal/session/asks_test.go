@@ -177,6 +177,34 @@ func TestApproval(t *testing.T) {
 	r.ring(Idle, "yazmaya başla")
 }
 
+// A new version that got ready by itself is told, once, and not after every login.
+func TestUpdateIsTold(t *testing.T) {
+	r := setUp(t)
+	r.soon("haled is heard", func() bool { r.haled.mu.Lock(); defer r.haled.mu.Unlock(); return r.haled.hear != nil })
+	upgrade := func(id, state, undo, actor string, began time.Time) {
+		r.haled.does(api.Event{ID: id, Time: began.UnixMilli(), Actor: actor, Tool: "sys_package_env", Action: "bootc_upgrade", State: state, Undo: undo,
+			Title: text.New("Sistem güncellemesi hazır", "The system update is ready"), Detail: text.New("Bilgisayarı yeniden başlatınca sürüm 45.2 geçer.", "…")})
+		time.Sleep(20 * time.Millisecond)
+	}
+	before := time.Now().Add(-time.Hour)
+	upgrade("OLD", api.StateDone, api.UndoYes, api.ActorSystem, before)        // was ready before this login
+	upgrade("NOTHING", api.StateDone, api.UndoNo, api.ActorSystem, time.Now()) // there was no new version
+	upgrade("ASKED", api.StateDone, api.UndoYes, api.ActorUser, time.Now())    // who asked for it knows
+	upgrade("FAILED", api.StateFailed, api.UndoNo, api.ActorSystem, time.Now())
+	if got := r.board.all(); len(got) > 0 {
+		t.Errorf("nobody needs to know: %q", got)
+	}
+	want := []string{"Sistem güncellemesi hazır | Bilgisayarı yeniden başlatınca sürüm 45.2 geçer. | "}
+	upgrade("NEW", api.StateRunning, api.UndoNo, api.ActorSystem, before) // it began before the login
+	upgrade("NEW", api.StateDone, api.UndoYes, api.ActorSystem, before)
+	r.soon("the message", func() bool { return slices.Equal(r.board.all(), want) })
+	r.haled.does(api.Event{ID: "X", Action: "restart"})
+	time.Sleep(20 * time.Millisecond)
+	if got := r.board.all(); !slices.Equal(got, want) {
+		t.Errorf("told again: %q", got)
+	}
+}
+
 func TestFlowIsMerged(t *testing.T) {
 	r := setUp(t)
 	r.memo.Play = func(turn *memotest.Turn) { turn.Final("Bitti.") }

@@ -75,7 +75,7 @@ func setUp(t *testing.T, before ...func(*rig)) *rig {
 	}
 	r.Live = NewLive(ctx, Parts{
 		Lang: "tr", UID: deniz, Log: slog.New(slog.NewTextHandler(&locked{b: &out}, nil)), Now: time.Now, Out: r.out, System: r.system, Notices: r.board, Diary: diary,
-		Pace: Pace{FailureShows: 400 * time.Millisecond, NotSeen: 60 * time.Millisecond, SameTopic: time.Minute, Aftermath: 20 * time.Millisecond, Settled: 10 * time.Millisecond, AfterLogin: time.Millisecond},
+		Pace: Pace{FailureShows: 400 * time.Millisecond, NotSeen: 60 * time.Millisecond, SameTopic: time.Minute, Aftermath: 20 * time.Millisecond, Settled: 10 * time.Millisecond, AfterLogin: time.Millisecond, News: time.Millisecond},
 		Looks: &Looks{Files: []string{filepath.Join(dir, "kdeglobals")}, Names: names, Now: time.Now, Run: func(_ context.Context, name string, args ...string) error {
 			if name == "plasma-apply-lookandfeel" {
 				r.write(filepath.Join(dir, "kdeglobals"), "[General]\nColorScheme=HaleGunduz\n[KDE]\nAutomaticLookAndFeel=false\n")
@@ -272,6 +272,15 @@ func (h *haled) Cancel(_ context.Context, id string) error {
 func (h *haled) ShowApproval(context.Context) error { return h.did("show") }
 
 func (h *haled) called() string { h.mu.Lock(); defer h.mu.Unlock(); return strings.Join(h.calls, ", ") }
+
+// does lets something happen that nobody asked for.
+func (h *haled) does(e api.Event) {
+	h.mu.Lock()
+	h.events = append([]api.Event{e}, slices.DeleteFunc(h.events, func(old api.Event) bool { return old.ID == e.ID })...)
+	hear := h.hear
+	h.mu.Unlock()
+	hear("EventsChanged", 0)
+}
 
 // asks puts something before the person.
 func (h *haled) asks(id, who, reason string, uid uint32) {

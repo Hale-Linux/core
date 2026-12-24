@@ -8,6 +8,7 @@ import (
 
 	"github.com/Hale-Linux/core/internal/api"
 	"github.com/Hale-Linux/core/internal/journal"
+	"github.com/Hale-Linux/core/internal/notify"
 	"github.com/Hale-Linux/core/internal/system"
 )
 
@@ -20,6 +21,7 @@ func (l *Live) followSystem() {
 			poke(l.asked)
 		case "EventsChanged":
 			poke(l.flow)
+			poke(l.news)
 		}
 	}); err != nil {
 		l.Log.Error("approvals and events of the system will not be seen", "error", err)
@@ -69,6 +71,32 @@ func (l *Live) readPending() {
 	for _, p := range fresh {
 		l.later(l.Pace.NotSeen, func() { l.tellPending(p) })
 	}
+}
+
+// followUpdates says once that a new version of the system got ready by itself.
+// Everything else that nobody asked for can wait until somebody reads the flow.
+func (l *Live) followUpdates() {
+	since, loading, told := l.Now().UnixMilli(), "", ""
+	l.announce(l.news, l.Pace.News, func() {
+		ctx, cancel := context.WithTimeout(l.ctx, busLimit)
+		defer cancel()
+		events, err := l.System.Events(ctx, 5, 0)
+		if err != nil {
+			l.Log.Warn("the events of the system cannot be read", "error", err)
+			return
+		}
+		i := slices.IndexFunc(events, func(e api.Event) bool { return e.Action == "bootc_upgrade" && e.Actor == api.ActorSystem })
+		if i < 0 {
+			return
+		}
+		switch e := events[i]; {
+		case e.State == api.StateRunning:
+			loading = e.ID
+		case e.State == api.StateDone && e.Undo == api.UndoYes && e.ID != told && (e.ID == loading || e.Time >= since):
+			told = e.ID
+			l.tell("", notify.Message{Title: e.Title.In(l.Lang), Text: e.Detail.In(l.Lang)}, func(string, string) {})
+		}
+	})
 }
 
 // waits tells whether something still waits for approval.

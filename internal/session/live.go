@@ -59,11 +59,12 @@ type Pace struct {
 	Aftermath    time.Duration // what the assistant reports so soon after an answer is still about it
 	Settled      time.Duration // files are often written several times in a row
 	AfterLogin   time.Duration // the computer has more important things to do before
+	News         time.Duration // between two looks at what haled does, which can change every moment
 }
 
 // Normal is the pace for people.
 var Normal = Pace{FailureShows: 5 * time.Minute, NotSeen: 1500 * time.Millisecond, SameTopic: 15 * time.Minute,
-	Aftermath: time.Second, Settled: time.Second, AfterLogin: 20 * time.Second}
+	Aftermath: time.Second, Settled: time.Second, AfterLogin: 20 * time.Second, News: 5 * time.Second}
 
 // busLimit is for one call to haled or to the desktop.
 const busLimit = 10 * time.Second
@@ -76,6 +77,7 @@ type Live struct {
 	ctx   context.Context
 	view  chan struct{} // something changed that the ring shows
 	flow  chan struct{} // the flow changed
+	news  chan struct{} // haled did something
 	asked chan struct{} // look what waits for approval
 	work  sync.WaitGroup
 
@@ -94,7 +96,7 @@ type Live struct {
 
 // NewLive prepares everything. Nothing happens before Run.
 func NewLive(ctx context.Context, p Parts) *Live {
-	l := &Live{Parts: p, ctx: ctx, view: make(chan struct{}, 1), flow: make(chan struct{}, 1), asked: make(chan struct{}, 1), notices: map[string]uint32{}}
+	l := &Live{Parts: p, ctx: ctx, view: make(chan struct{}, 1), flow: make(chan struct{}, 1), news: make(chan struct{}, 1), asked: make(chan struct{}, 1), notices: map[string]uint32{}}
 	l.link = newLink(p.Place, p.Log, l.heard, func() { poke(l.view) })
 	l.model, _ = p.Place.known()
 	l.mood, l.choice = p.Looks.Mood()
@@ -105,7 +107,7 @@ func NewLive(ctx context.Context, p Parts) *Live {
 func (l *Live) Run() {
 	var all sync.WaitGroup
 	for _, part := range []func(){
-		func() { l.link.run(l.ctx) }, l.followSettings, l.followSystem, l.followLooks,
+		func() { l.link.run(l.ctx) }, l.followSettings, l.followSystem, l.followUpdates, l.followLooks,
 		func() { l.announce(l.view, 0, func() { l.Out.ViewChanged(l.View()) }) },
 		// haled may report many changes within a moment.
 		func() { l.announce(l.flow, 200*time.Millisecond, l.Out.FlowChanged) },
