@@ -57,11 +57,25 @@ the identical request again attaches to the same pending one. HTTP 4xx is used o
 requests. Also: `GET /v1/health`, `POST /v1/rollback {"snapshot_id"}`,
 `POST /v1/mode {"mode": "locked|hybrid|autonomous"}`.
 
-Tools and actions: `sys_btrfs_snapshot` (create, list, diff, rollback), `sys_systemd_manage` (status,
-logs, start, stop, restart, enable, disable), `sys_package_env` (flatpak_install, flatpak_remove,
-distrobox_create, distrobox_exec, bootc_status, bootc_upgrade, bootc_rollback), `sys_kde_control`
-(display_set, audio_route, power_profile, theme_apply, kwin_tile), `sys_gpu_model_orchestrator`
-(gpu_telemetry), `sys_network_security` (audit, firewall_add_port, sandbox_run).
+* `ring` is the tier of 3.2: 0 `read`, 1 `session`, 2 `system`, 3 `critical`. `output` is for the
+  assistant and in English, `text` (`{"tr", "en"}`, missing when there is nothing to say) for people.
+* An `approved` answer does not exist: after `pending_approval` or `running`, send the identical
+  request again to wait on, or follow the event `snapshot_id`. A request that has ended is not run
+  a second time for somebody who still waits for it.
+* `/v1/health`: `{"status": "ok", "service": "haled", "version": "…", "mode": "hybrid"}`
+* Everything that is not HTTP 200 is `{"error": "…"}`: 400 not a valid request, 403 the caller is not
+  sitting at this computer, 404 nothing with this id, 413 more than 64 KB, 500.
+
+| tool | action and arguments |
+|---|---|
+| `sys_btrfs_snapshot` | `create` label?, `list`, `diff` base_id target_id?, `rollback` snapshot_id; all: target_subvol? (only `home`, the system has versions instead) |
+| `sys_systemd_manage` | `status`, `logs` (lines? up to 500), `start`, `stop`, `restart`, `enable`, `disable`; all: unit (a service, socket, timer or path, of the system or else of the person) |
+| `sys_package_env` | `flatpak_install`, `flatpak_remove` app_id; `distrobox_create` name template (`go`, `rust`, `python-ai`, `node`, `flutter`); `distrobox_exec` name command; `bootc_status`, `bootc_upgrade`, `bootc_rollback` |
+| `sys_kde_control` | `display_set` output? and mode? (`2560x1440@144`) scale? (0.5 to 4) hdr? vrr? (`never`, `always`, `automatic`); `audio_route` node_id (a device or a part of its name; anything else is answered with the list); `power_profile` profile (`power-saver`, `balanced`, `performance`); `theme_apply` scheme (`night`, `day`, `auto` or a colour scheme); `kwin_tile` layout (`left`, `right`, `top`, `bottom`, the four corners such as `top-left`, `maximize`, `center`, `columns`, `grid`) |
+| `sys_gpu_model_orchestrator` | `gpu_telemetry` |
+| `sys_network_security` | `audit`; `firewall_add_port` port (`8080/tcp`, `6881-6889/udp`); `sandbox_run` command work_dir? allow_net? |
+
+Arguments are strings. `sandbox_run` and `distrobox_exec` run as the person, never as root.
 
 ### 3.2 Who has to approve
 
@@ -74,6 +88,25 @@ distrobox_create, distrobox_exec, bootc_status, bootc_upgrade, bootc_rollback), 
 
 The mode can be lowered by anyone in the session at once. Raising it is itself a `critical` request.
 
+* What an action touches can make it stricter, never milder: a unit on the protected list is refused
+  or `critical`, whatever the table says.
+* Only administrators (group `wheel`) can ask for `system` and `critical` actions, read the logs of the
+  system and install or remove applications. Others get `denied`.
+* `actor` and `asked.who` are what haled finds out by itself. The assistant is `Memo`, also through a
+  command that it runs (everything in `memo.service` and `memo.slice`), whatever such a command claims.
+* At most 5 requests wait per person, for 5 minutes each. A changed request is a new one.
+
+`/usr/share/hale/policy.json` holds the mode, the protected list, the application source, the
+development boxes and how many restore points are kept. `/etc/hale/policy.json` may hold any part of it
+and only root may be able to write it: rules for protected units are added to the shipped ones, `tiers` (`{"sys_package_env.flatpak_install": "system"}`) can only make an
+action stricter, `updates` is `auto` (a new version of the system is made ready in the background and
+starts with the next restart) or `off`. When that file is damaged, the mode is `locked`.
+
+A restore point is a read-only snapshot of a person's home, taken when the home is a btrfs subvolume.
+Going back to one replaces the home at the next start (`hale-restore.service`); the state before that is
+kept as a restore point itself. When there are 10, a new one takes the place of the oldest, but never of
+one that is younger than a week.
+
 ### 3.3 System bus
 
 `org.halelinux.System1`, object `/org/halelinux/System1`, interface of the same name.
@@ -81,7 +114,14 @@ The mode can be lowered by anyone in the session at once. Raising it is itself a
 * `ListEvents(u limit, x before) → s`, `ListPending() → s`: JSON arrays, newest first
 * `Undo(s event) → s`, `Cancel(s pending)`, `ShowApproval()`
 * `GetMode() → s`, `SetMode(s) → s`, `Lockdown()`
+* `Execute(s request) → s`, `Retry(s event) → s`: the request and answer of 3.1, for programs of Hale
 * signals `EventsChanged()`, `PendingChanged(u count)`, `ModeChanged(s)`
+
+`Execute`, `Undo`, `Retry` and `SetMode` answer after 3 s at the latest; with `running` or
+`pending_approval` the event `snapshot_id` tells how it goes on. `Cancel` also stops what is running.
+`ShowApproval` opens the screen, or fails with `Unknown` when nothing waits. haled leaves when it has had
+nothing to do for some minutes and comes back with the next call: keep the match rules, not its
+unique name. Errors: `org.halelinux.System1.Error.` + `Unknown | NotAllowed | Invalid | Failed`.
 
 ```json
 {"id": "01JFX…", "time": 1766534400123, "actor": "memo | user | system", "uid": 1000,
@@ -89,6 +129,8 @@ The mode can be lowered by anyone in the session at once. Raising it is itself a
  "detail": {"tr": "…", "en": "…"}, "state": "running | waiting | done | failed | refused | undone",
  "undo": "yes | no | done", "reason": "…"}
 ```
+
+`undo` is empty where taking back makes no sense, such as for something that was refused.
 
 ### 3.4 Approval socket
 
@@ -109,6 +151,14 @@ The mode can be lowered by anyone in the session at once. Raising it is itself a
 `hale-approve` checks the password itself through PAM (service `hale-approve`, user = `uid`) and only
 then sends `with: "password"`. haled rejects an approval whose hash, id or kind does not match.
 
+* `text` in `result` is `{"tr", "en"}`. It comes when haled has taken the answer, not when the work is
+  done; the request leaves `items` at the same moment.
+* What is about to happen is looked at once more after the approval. If it has changed, nothing is done
+  and the request comes back with a new hash.
+* While the person's screen is locked, holding Enter is not enough: the request comes back and `needs`
+  the password.
+* haled starts `hale-approve.service` when somebody wants to see the screen and nobody is subscribed.
+
 ## 4. hale-session, one per logged-in person
 
 Session bus `org.halelinux.Session1`, object `/org/halelinux/Session1`, interface of the same name.
@@ -118,6 +168,9 @@ Properties, with change signals: `State` s (`idle | working | waiting | failed |
 `Detail` s (ready to show, in the session's language), `Step` i, `Steps` i (0: unknown), `Since` x (ms),
 `Ready` b (the assistant answers), `Configured` b (it has a model), `Pending` i, `Mood` s (`night | day`),
 `MoodChoice` s (`auto | night | day`, what the person chose).
+
+`Pending` counts what waits on the approval screen, not questions of the assistant. `failed` stays for five
+minutes or until the next request.
 
 Properties that change together arrive in one `PropertiesChanged` signal. An assistant that is installed
 and set up but not running is `idle` with `Ready` false: `Ask` starts it. `off` means that it cannot be
@@ -133,6 +186,12 @@ Methods:
 * `Decide(s id, b allow)` answers a question the assistant asks inside the session, such as running a
   command as the person. It cannot approve what the approval screen has to approve; for those `false`
   withdraws the request and `true` opens the approval screen.
+* `Cancel`, `Undo` and `Retry` take the ids of `Flow`, also those that come from haled
+* `OpenAssistant()` shows the chat of the last request, or the window as it is
+* `SetMood(auto)` follows the time of day from the next quiet moment on; Plasma switches, not this service
+* Errors: `org.halelinux.Session1.Error.` + `Unknown | Invalid | Busy | NotReady | NotAllowed | Failed`,
+  with an English sentence. `Busy`: one request at a time. The assistant and what it runs get
+  `NotAllowed` for `Decide(true)`, `Undo` and `Retry`: it does not answer its own questions.
 
 Signals: `Answer(s id, s kind, s text)`, `FlowChanged()`. Kinds: `text` is the next piece of the answer,
 to be appended (an empty piece clears the pieces so far: they were said on the way), `thinking` the next
@@ -145,8 +204,16 @@ end, with the whole answer, `error` the end, with a sentence that says what did 
 {"id": "…", "ask": "wifi sürekli kopuyor, bak bakalım",
  "state": "working | waiting | done | failed | cancelled", "answer": "…",
  "steps": [{"name": "Kayıtları okudu", "found": "7 kez kopmuş", "state": "done | working | failed"}],
- "pending": {"id": "…", "title": "…", "text": "…"} | null}
+ "pending": {"id": "…", "title": "…", "text": "…", "where": "here | approval"} | null}
 ```
+
+`where` says how to answer: `here` with `Decide`, `approval` on the approval screen.
+
+In `Flow` a request to the assistant is an event with `actor` `memo`, `tool` `ask`, an empty `undo`, the
+request as `title` and the first sentences of the answer as `detail`.
+
+The service sends the desktop messages about finished work, questions and waiting approvals, each only when
+nobody has read `Current()` since. The desktop does not send any about these.
 
 `hale-session --demo FILE` plays a scenario from `/usr/share/hale/demo/` without assistant and `haled`;
 `--at MARK` jumps to one moment and stays there, `--lang tr|en` and `--speed N` do what they say.
@@ -185,3 +252,21 @@ The installer leaves `/etc/hale/firstboot.json` (0600) in the new system: the pl
 `hale-firstboot` runs once before the login screen: creates the person, sets host name, language,
 keyboard and time zone, hands `memo` to the assistant's setup, labels what the installer wrote into
 `/var`, then deletes the file.
+
+* The person is an administrator (`wheel`) with the shell of the system (`fish`).
+* `autologin` is written into the settings of `greetd` and of `plasmalogin`, whichever starts.
+* The place of the time zone goes to `/etc/hale/xdg/knighttimerc`, for the times of night and day.
+* `apps` go to `/var/lib/hale/apps.json`. `hale-apps.service` installs them when there is a network,
+  as haled would, and they appear in the flow.
+* `/usr/lib/memo/setup` runs as the person with the object `memo` on stdin and `LANG` set.
+* Losing power at any moment is safe: the next start goes on where it was.
+
+## 7. Where the assistant meets the system
+
+* `$XDG_RUNTIME_DIR/memo/address` holds the address of the running assistant (`http://127.0.0.1:PORT`),
+  exactly while it answers. `memo.service` is of the type `notify` and belongs to `memo.slice`.
+* `/usr/lib/memo/setup status` prints `{"configured": true | false, …}`. The desktop never asks this, it
+  has `Configured`.
+* `memo gui [--chat ID]` shows the window, with `XDG_ACTIVATION_TOKEN` from whoever was clicked.
+* The assistant sends what the person typed as `reason` (3.1): it appears on the approval screen and
+  connects requests of one task.
