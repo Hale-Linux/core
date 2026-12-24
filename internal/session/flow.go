@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 
 	"github.com/Hale-Linux/core/internal/api"
 	"github.com/Hale-Linux/core/internal/journal"
@@ -156,7 +157,11 @@ func (l *Live) Retry(event string) error {
 		if rec.Request == nil {
 			return ErrInvalid
 		}
-		_, err := l.Ask(rec.Request.Reason)
+		var pictures []string
+		if all := rec.Request.Args["pictures"]; all != "" {
+			pictures = strings.Split(all, "\n")
+		}
+		_, err := l.begin(rec.Request.Reason, pictures, l.goesOn, false)
 		return err
 	}
 	ctx, cancel := context.WithTimeout(l.ctx, busLimit)

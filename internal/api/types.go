@@ -206,9 +206,41 @@ type Waiting struct {
 // Current is the running or the last request of a session.
 type Current struct {
 	ID      string   `json:"id"`
+	Chat    string   `json:"chat"` // empty until there is one
 	Ask     string   `json:"ask"`
 	State   string   `json:"state"` // working, waiting, done, failed, cancelled
 	Answer  string   `json:"answer"`
 	Steps   []Step   `json:"steps"`
 	Pending *Waiting `json:"pending"`
+}
+
+// Chat is one entry of the list of chats.
+type Chat struct {
+	ID       string `json:"id"`
+	Title    string `json:"title"`
+	Time     int64  `json:"time"`
+	Messages int    `json:"messages"`
+	Current  bool   `json:"current"` // the next question of the field goes on here
+}
+
+// Who said a message of a chat.
+const (
+	FromPerson = "you"
+	FromMemo   = "memo"
+)
+
+// History is what was said in a chat.
+type History struct {
+	ID       string    `json:"id"`
+	Title    string    `json:"title"`
+	Messages []Message `json:"messages"`
+}
+
+// Message is one of them.
+type Message struct {
+	From     string   `json:"from"`
+	Text     string   `json:"text"`
+	Time     int64    `json:"time"`
+	Pictures []string `json:"pictures"`
+	Steps    []Step   `json:"steps"`
 }

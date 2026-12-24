@@ -4,13 +4,10 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"slices"
-	"strings"
 	"sync"
 	"time"
 
 	"github.com/Hale-Linux/core/internal/api"
-	"github.com/Hale-Linux/core/internal/id"
 	"github.com/Hale-Linux/core/internal/journal"
 	"github.com/Hale-Linux/core/internal/memo"
 	"github.com/Hale-Linux/core/internal/notify"
@@ -44,6 +41,9 @@ type Parts struct {
 	System  System
 	Diary   *journal.Journal // what the assistant was asked for
 	Looks   *Looks
+	State   string // the folder with what this service remembers
+	Copies  string // a folder in memory for the pictures of chats
+	Design  string // the file with the look that the person made
 	Notices Notices
 	Out     Listener
 	Log     *slog.Logger
@@ -55,7 +55,7 @@ type Parts struct {
 type Pace struct {
 	FailureShows time.Duration // the broken ring, unless something new happens
 	NotSeen      time.Duration // until a message appears because nobody looks at the desktop's own view
-	SameTopic    time.Duration // a question this soon after an answer belongs to it
+	SameTopic    time.Duration // a question this soon after the last one ended goes on in its chat
 	Aftermath    time.Duration // what the assistant reports so soon after an answer is still about it
 	Settled      time.Duration // files are often written several times in a row
 	AfterLogin   time.Duration // the computer has more important things to do before
@@ -63,7 +63,7 @@ type Pace struct {
 }
 
 // Normal is the pace for people.
-var Normal = Pace{FailureShows: 5 * time.Minute, NotSeen: 1500 * time.Millisecond, SameTopic: 15 * time.Minute,
+var Normal = Pace{FailureShows: 5 * time.Minute, NotSeen: 1500 * time.Millisecond, SameTopic: 2 * time.Minute,
 	Aftermath: time.Second, Settled: time.Second, AfterLogin: 20 * time.Second, News: 5 * time.Second}
 
 // busLimit is for one call to haled or to the desktop.
@@ -79,7 +79,10 @@ type Live struct {
 	flow  chan struct{} // the flow changed
 	news  chan struct{} // haled did something
 	asked chan struct{} // look what waits for approval
+	talks chan struct{} // the chats changed
 	work  sync.WaitGroup
+	album *album
+	disk  sync.Mutex // for writing down last; comes before mu
 
 	mu       sync.Mutex
 	over     bool // nothing new begins
@@ -87,6 +90,8 @@ type Live struct {
 	activity memo.Activity
 	pending  []api.Pending // of this person at haled, newest first
 	req      *request      // the last one, running or not
+	last     talk
+	look     string // JSON, or empty
 	mood     string
 	choice   string
 	looked   time.Time // when somebody last read what goes on
@@ -96,10 +101,14 @@ type Live struct {
 
 // NewLive prepares everything. Nothing happens before Run.
 func NewLive(ctx context.Context, p Parts) *Live {
-	l := &Live{Parts: p, ctx: ctx, view: make(chan struct{}, 1), flow: make(chan struct{}, 1), news: make(chan struct{}, 1), asked: make(chan struct{}, 1), notices: map[string]uint32{}}
+	l := &Live{Parts: p, ctx: ctx, view: make(chan struct{}, 1), flow: make(chan struct{}, 1), news: make(chan struct{}, 1), asked: make(chan struct{}, 1), talks: make(chan struct{}, 1),
+		album: &album{dir: p.Copies, log: p.Log}, notices: map[string]uint32{}}
 	l.link = newLink(p.Place, p.Log, l.heard, func() { poke(l.view) })
 	l.model, _ = p.Place.known()
 	l.mood, l.choice = p.Looks.Mood()
+	l.look = readLook(p.Design)
+	l.readTalk()
+	l.untilNew()
 	return l
 }
 
@@ -107,7 +116,7 @@ func NewLive(ctx context.Context, p Parts) *Live {
 func (l *Live) Run() {
 	var all sync.WaitGroup
 	for _, part := range []func(){
-		func() { l.link.run(l.ctx) }, l.followSettings, l.followSystem, l.followUpdates, l.followLooks,
+		func() { l.link.run(l.ctx) }, l.followSettings, l.followSystem, l.followUpdates, l.followLooks, l.followDesign, l.followTalks,
 		func() { l.announce(l.view, 0, func() { l.Out.ViewChanged(l.View()) }) },
 		// haled may report many changes within a moment.
 		func() { l.announce(l.flow, 200*time.Millisecond, l.Out.FlowChanged) },
@@ -159,7 +168,16 @@ func (l *Live) change(edit func()) {
 	poke(l.view)
 }
 
-func (l *Live) heard(a memo.Activity) { l.change(func() { l.activity = a }) }
+func (l *Live) heard(a memo.Activity) {
+	ended := false
+	l.change(func() {
+		ended = l.activity.State != a.State && (a.State == "idle" || a.State == "")
+		l.activity = a
+	})
+	if ended { // perhaps somebody wrote in its window
+		poke(l.talks)
+	}
+}
 
 // View implements Source.
 func (l *Live) View() View {
@@ -167,13 +185,16 @@ func (l *Live) View() View {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := l.Now()
-	v := View{Ready: answers, Pending: int32(len(l.pending)), Mood: l.mood, MoodChoice: l.choice, Since: l.shown.Since}
+	v := View{Ready: answers, Pending: int32(len(l.pending)), Mood: l.mood, MoodChoice: l.choice, Since: l.shown.Since, Look: l.look}
 	if there(l.Place.Setup) {
 		v.Model = l.model
 	}
 	v.State, v.Detail = l.state(now, answers)
 	if l.req.running() {
 		v.Step = int32(len(l.req.steps))
+	}
+	if v.Chat = l.goesOn(); v.Chat != "" {
+		v.ChatTitle = l.title(l.last.Title)
 	}
 	if v.State != l.shown.State {
 		v.Since = now.UnixMilli()
@@ -239,177 +260,6 @@ func (l *Live) mine() []api.Pending {
 	return out
 }
 
-// Ask implements Source.
-func (l *Live) Ask(ask string) (string, error) {
-	ask = strings.TrimSpace(ask)
-	switch {
-	case ask == "":
-		return "", ErrInvalid
-	case len(ask) > MaxAsk:
-		return "", ErrTooLong
-	}
-	doing := words.Thinking
-	if l.link.now() == nil {
-		doing = words.WakingUp
-	}
-	l.mu.Lock()
-	if l.req.running() {
-		l.mu.Unlock()
-		return "", ErrBusy
-	}
-	if !l.model.Configured || !there(l.Place.Setup) || l.over {
-		l.mu.Unlock()
-		return "", ErrNotReady
-	}
-	ctx, stop := context.WithCancelCause(l.ctx)
-	r := &request{id: id.New(), ask: ask, began: l.Now(), state: Working, doing: doing, stop: stop}
-	r.pieces.out = func(kind, s string) { l.Out.Answered(r.id, kind, s) }
-	if old := l.req; old != nil && old.state == done && r.began.Sub(old.ended) < l.Pace.SameTopic {
-		r.chat = old.chat
-	}
-	l.req = r
-	l.work.Go(func() { l.do(ctx, r) })
-	l.mu.Unlock()
-	poke(l.view)
-	return r.id, nil
-}
-
-func (l *Live) do(ctx context.Context, r *request) {
-	l.keep(r)
-	answer, err := l.carry(ctx, r)
-	if ctx.Err() != nil {
-		err = context.Cause(ctx)
-	}
-	if l.ctx.Err() == nil { // otherwise the diary closes it at the next start
-		l.finish(r, answer, err)
-	}
-	r.stop(nil)
-}
-
-// carry brings the request to the assistant and the answer back.
-func (l *Live) carry(ctx context.Context, r *request) (string, error) {
-	c, err := l.link.reach(ctx)
-	if err != nil {
-		return "", err
-	}
-	l.change(func() { r.doing = words.Thinking })
-	if r.chat != "" {
-		answer, err := c.Send(ctx, r.chat, r.ask, hearing{l, r})
-		if refused := (*memo.StatusError)(nil); !errors.As(err, &refused) {
-			return answer, err
-		}
-		l.Log.Info("the last chat cannot go on, a new one begins", "error", err)
-	}
-	chat, err := c.NewChat(ctx)
-	if err != nil {
-		return "", err
-	}
-	l.change(func() { r.chat = chat })
-	return c.Send(ctx, chat, r.ask, hearing{l, r})
-}
-
-// hearing takes in what the assistant says about a request.
-type hearing struct {
-	l *Live
-	r *request
-}
-
-func (h hearing) Text(piece string) {
-	first := false
-	h.l.mu.Lock()
-	first = h.r.answer == ""
-	h.r.answer += piece
-	h.r.doing = words.Answering
-	h.l.mu.Unlock()
-	h.r.pieces.add(KindText, piece)
-	if first {
-		poke(h.l.view)
-	}
-}
-
-func (h hearing) Thought(piece string) { h.r.pieces.add(KindThinking, piece) }
-
-func (h hearing) Aside() {
-	h.l.change(func() { h.r.answer, h.r.doing = "", words.Thinking })
-	h.r.pieces.send(KindText, "")
-}
-
-func (h hearing) Step(s memo.Step) {
-	name, seen := "", false
-	h.l.change(func() {
-		name, seen = h.r.step(s, h.l.Now(), h.l.Lang)
-		h.r.doing = words.Thinking
-	})
-	if !seen {
-		return
-	}
-	h.r.pieces.send(KindStep, name)
-	h.l.mu.Lock()
-	question := h.r.question
-	h.l.mu.Unlock()
-	if s.Ask != "" && question != nil {
-		h.l.later(h.l.Pace.NotSeen, func() { h.l.tellQuestion(h.r, question) })
-	} else {
-		h.l.forget(s.ID)
-	}
-}
-
-// finish writes down how a request ended and tells the desktop.
-func (l *Live) finish(r *request, answer string, err error) {
-	kind := KindDone
-	l.mu.Lock()
-	r.ended, r.question, r.state, l.activity = l.Now(), nil, done, memo.Activity{}
-	switch {
-	case err == nil:
-		if r.answer = strings.TrimSpace(answer); r.answer == "" {
-			r.answer = words.Finished.In(l.Lang)
-		}
-	case errors.Is(err, errStopped):
-		kind, r.state, r.answer = KindError, cancelled, why(err, l.Lang)
-	default:
-		kind, r.state, r.answer = KindError, Failed, why(err, l.Lang)
-	}
-	said := r.answer
-	steps := slices.Clone(r.steps)
-	l.mu.Unlock()
-	if kind == KindError {
-		l.Log.Warn("a request was not answered", "id", r.id, "error", err)
-	}
-	for _, s := range steps {
-		l.forget(s.ID)
-	}
-	l.keep(r)
-	poke(l.view)
-	r.pieces.send(kind, said)
-	if r.state != cancelled {
-		l.later(l.Pace.NotSeen, func() { l.tellEnd(r) })
-	}
-	l.later(l.Pace.Aftermath, func() { poke(l.view) })
-	l.later(l.Pace.FailureShows, func() { poke(l.view) })
-}
-
-// keep writes a request into the diary, where the flow finds it.
-func (l *Live) keep(r *request) {
-	l.mu.Lock()
-	e := api.Event{ID: r.id, Time: r.began.UnixMilli(), Actor: api.ActorMemo, UID: l.UID, Tool: api.ToolAsk,
-		Title: text.Same(text.Clean(r.ask, 120)), Reason: quote(r.ask), State: api.StateRunning}
-	switch r.state {
-	case done:
-		e.State, e.Detail = api.StateDone, text.Same(gist(r.answer, 200))
-	case cancelled:
-		// It ended the way the person wanted, and there is nothing to take back.
-		e.State, e.Detail = api.StateDone, words.Cancelled
-	case Failed:
-		e.State, e.Detail = api.StateFailed, text.Same(text.Clean(r.answer, 300))
-	}
-	rec := journal.Record{Event: e, Request: &api.Request{Tool: api.ToolAsk, Reason: r.ask}}
-	l.mu.Unlock()
-	if err := l.Diary.Put(rec); err != nil {
-		l.Log.Error("the diary of requests cannot be written", "error", err)
-	}
-	poke(l.flow)
-}
-
 // Current implements Source.
 func (l *Live) Current() api.Current {
 	l.mu.Lock()
@@ -429,6 +279,10 @@ func (l *Live) openWindow(token string) error {
 		chat = l.req.chat
 	}
 	l.mu.Unlock()
+	return l.window(chat, token)
+}
+
+func (l *Live) window(chat, token string) error {
 	if !there(l.Place.Setup) {
 		return ErrNotReady
 	}

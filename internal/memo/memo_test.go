@@ -180,7 +180,7 @@ func TestSend(t *testing.T) {
 		"noise":                     {"data: nonsense\n\nevent: x\ndata: 7\n\n" + act(map[string]any{"type": "tool_executing", "tool": "load_tools"}) + done, "", nil, ""},
 	} {
 		d := &diary{}
-		answer, err := server(t, "/api/send/stream", c.stream).Send(t.Context(), "c1", "soru", d)
+		answer, err := server(t, "/api/send/stream", c.stream).Send(t.Context(), "c1", "soru", nil, d)
 		if answer != c.answer || (err == nil) != (c.err == "") || err != nil && err.Error() != c.err {
 			t.Errorf("%s: %q, %v", name, answer, err)
 		}
@@ -207,7 +207,7 @@ func TestSendStops(t *testing.T) {
 	why := errors.New("the person said stop")
 	ctx, cancel := context.WithCancelCause(t.Context())
 	time.AfterFunc(50*time.Millisecond, func() { cancel(why) })
-	if _, err := New(s.URL, "").Send(ctx, "c", "m", &diary{}); !errors.Is(err, why) {
+	if _, err := New(s.URL, "").Send(ctx, "c", "m", nil, &diary{}); !errors.Is(err, why) {
 		t.Errorf("got %v", err)
 	}
 	select {
@@ -239,7 +239,7 @@ func TestFollowAndCalls(t *testing.T) {
 	if err := server(t, "/elsewhere", "").Permit(t.Context(), "r", true); !errors.As(err, &refused) || refused.Code != 404 {
 		t.Errorf("got %v", err)
 	}
-	if _, err := server(t, "/api/send/stream", "data: "+strings.Repeat("x", maxLine+10)).Send(t.Context(), "c", "m", &diary{}); err == nil {
+	if _, err := server(t, "/api/send/stream", "data: "+strings.Repeat("x", maxLine+10)).Send(t.Context(), "c", "m", nil, &diary{}); err == nil {
 		t.Error("an endless line was read")
 	}
 }
@@ -263,7 +263,7 @@ func TestSendGivesUp(t *testing.T) {
 			<-r.Context().Done()
 		}))
 		d := &diary{}
-		_, err := New(s.URL, "").Send(t.Context(), "c", "m", d)
+		_, err := New(s.URL, "").Send(t.Context(), "c", "m", nil, d)
 		if !errors.Is(err, ErrSilent) && !strings.Contains(fmt.Sprint(err), "timeout awaiting response headers") {
 			t.Errorf("%s: got %v", name, err)
 		}

@@ -94,6 +94,10 @@ func (d Desktop) Ask(ctx context.Context, question string, hear func(kind, text 
 	if err := d.call(ctx, api.SessionName+".Ask", question).Store(&id); err != nil {
 		return failed(err)
 	}
+	if id == "" { // it was only the word that goes on with the last chat
+		hear("onward", "")
+		return nil
+	}
 	// Signals can get lost when the service falls over: look now and then.
 	look := time.NewTicker(cmp.Or(d.Look, 10*time.Second))
 	defer look.Stop()

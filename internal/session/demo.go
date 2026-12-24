@@ -29,6 +29,7 @@ type Script struct {
 	Start      string            `json:"start"`  // scene to play at once
 	OnAsk      string            `json:"on_ask"` // scene to play when somebody asks
 	Scenes     map[string][]Beat `json:"scenes"`
+	Chats      []ScriptChat      `json:"chats"` // newest first
 }
 
 // ScriptEvent is an event with a time that makes sense whenever it is shown.
@@ -103,6 +104,7 @@ type Demo struct {
 	view    View
 	current api.Current
 	flow    []api.Event
+	chats   []api.History
 	scene   string // the scene that is playing
 	stop    chan struct{}
 	decided chan bool
@@ -120,6 +122,9 @@ func NewDemo(s *Script, lang string, speed float64, at string, out Listener) *De
 	}
 	for _, e := range s.Flow {
 		d.flow = append(d.flow, d.event(e))
+	}
+	for _, c := range s.Chats {
+		d.chats = append(d.chats, d.chat(c))
 	}
 	return d
 }
@@ -158,19 +163,20 @@ func (d *Demo) event(e ScriptEvent) api.Event {
 // Run plays the first scene, if there is one.
 func (d *Demo) Run() {
 	if d.script.Start != "" {
-		d.play(d.script.Start, "")
+		d.play(d.script.Start, "", "")
 	}
 }
 
-func (d *Demo) play(scene, ask string) string {
+func (d *Demo) play(scene, chat, ask string) string {
 	d.mu.Lock()
 	if d.stop != nil {
 		close(d.stop)
 	}
 	stop, decided := make(chan struct{}), make(chan bool, 1)
 	d.stop, d.decided, d.scene = stop, decided, scene
-	d.current = api.Current{ID: id.New(), Ask: ask, State: Working, Steps: []api.Step{}}
+	d.current = api.Current{ID: id.New(), Chat: orElse(chat, id.New()), Ask: ask, State: Working, Steps: []api.Step{}}
 	d.view.Step, d.view.Steps, d.view.Pending = 0, 0, 0
+	d.view.Chat, d.view.ChatTitle = d.current.Chat, d.title(d.current.Chat)
 	key := d.current.ID
 	d.mu.Unlock()
 	go func() {
@@ -313,6 +319,7 @@ func (d *Demo) finish(key, sentence, view, state string) {
 		if sentence != "" {
 			d.current.Answer, kind = sentence, KindError
 		}
+		d.keep()
 		d.current.State, d.current.Pending = state, nil
 		d.view.State, d.view.Pending, d.view.Since = view, 0, d.now().UnixMilli()
 		d.view.Detail = sentence
@@ -324,6 +331,7 @@ func (d *Demo) finish(key, sentence, view, state string) {
 		return
 	}
 	d.out.Answered(key, kind, said)
+	d.out.ChatsChanged()
 }
 
 // View implements Source.
@@ -335,13 +343,11 @@ func (d *Demo) View() View {
 
 // Ask implements Source.
 func (d *Demo) Ask(ask string) (string, error) {
-	if strings.TrimSpace(ask) == "" {
-		return "", ErrInvalid
+	rest, word := goOn(strings.TrimSpace(ask))
+	if word && rest == "" {
+		return "", nil
 	}
-	if d.script.OnAsk == "" {
-		return "", ErrNotReady
-	}
-	return d.play(d.script.OnAsk, ask), nil
+	return d.AskIn(d.View().Chat, rest, nil)
 }
 
 // Cancel implements Source.

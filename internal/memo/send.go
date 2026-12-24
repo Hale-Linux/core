@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
 	"strings"
 	"time"
 )
@@ -75,13 +74,14 @@ type event struct {
 	} `json:"step"`
 }
 
-// Send asks for something and returns the whole answer. Ending ctx stops the work.
-func (c *Client) Send(ctx context.Context, chat, message string, l Listener) (string, error) {
+// Send asks for something, with pictures if there are any, and returns the whole
+// answer. Ending ctx stops the work.
+func (c *Client) Send(ctx context.Context, chat, message string, pictures []File, l Listener) (string, error) {
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	quiet := time.AfterFunc(silence, func() { cancel(ErrSilent) })
 	defer quiet.Stop()
-	resp, err := c.do(ctx, http.MethodPost, "/api/send/stream", map[string]string{"message": message, "chat_id": chat})
+	resp, err := c.ask(ctx, chat, message, pictures)
 	if err == nil {
 		defer resp.Body.Close()
 		r := reading{l: l, steps: map[string]Step{}}
@@ -101,7 +101,7 @@ func (c *Client) Send(ctx context.Context, chat, message string, l Listener) (st
 			err = fmt.Errorf("%w (and it may go on: %w)", err, stopErr)
 		}
 	}
-	return "", err
+	return "", missing(err, chat)
 }
 
 // reading is one answer on its way. The assistant sends the answer up to three
@@ -187,10 +187,17 @@ func (r *reading) event(raw string) {
 			r.is(e.Content)
 		}
 	}
-	if e.Step == nil || e.Step.ID == "" {
-		return
+	if s, ok := e.take(r.steps); ok {
+		r.l.Step(s)
 	}
-	s := r.steps[e.Step.ID]
+}
+
+// take adds what an event says about a step to the steps that are known.
+func (e event) take(steps map[string]Step) (Step, bool) {
+	if e.Step == nil || e.Step.ID == "" {
+		return Step{}, false
+	}
+	s := steps[e.Step.ID]
 	s.ID, s.State, s.Ask = e.Step.ID, e.Step.State, ""
 	if e.Step.Found != "" {
 		s.Found = e.Step.Found
@@ -210,6 +217,6 @@ func (r *reading) event(raw string) {
 	if e.Type == "permission_request" {
 		s.Ask = e.Request
 	}
-	r.steps[s.ID] = s
-	r.l.Step(s)
+	steps[s.ID] = s
+	return s, true
 }

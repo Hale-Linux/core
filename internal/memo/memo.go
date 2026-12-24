@@ -92,37 +92,49 @@ type StatusError struct {
 
 func (e *StatusError) Error() string { return fmt.Sprintf("the assistant says %d: %s", e.Code, e.Text) }
 
+// content is what a request carries. It can be read more than once.
+type content struct {
+	kind string
+	size int64
+	open func() io.Reader
+}
+
 func (c *Client) do(ctx context.Context, method, path string, body any) (*http.Response, error) {
-	var raw []byte
-	if body != nil {
-		var err error
-		if raw, err = json.Marshal(body); err != nil {
-			return nil, err
-		}
+	if body == nil {
+		return c.send(ctx, method, path, nil)
 	}
+	raw, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	return c.send(ctx, method, path, &content{kind: "application/json", size: int64(len(raw)), open: func() io.Reader { return bytes.NewReader(raw) }})
+}
+
+func (c *Client) send(ctx context.Context, method, path string, body *content) (*http.Response, error) {
 	k := key(c.keyFile)
-	resp, err := c.once(ctx, method, path, raw, k)
+	resp, err := c.once(ctx, method, path, body, k)
 	var no *StatusError
 	if errors.As(err, &no) && no.Code == http.StatusUnauthorized {
 		// It may have started anew between the two: then there is another key.
 		if newer := key(c.keyFile); newer != k {
-			return c.once(ctx, method, path, raw, newer)
+			return c.once(ctx, method, path, body, newer)
 		}
 	}
 	return resp, err
 }
 
-func (c *Client) once(ctx context.Context, method, path string, body []byte, key string) (*http.Response, error) {
-	var content io.Reader
+func (c *Client) once(ctx context.Context, method, path string, body *content, key string) (*http.Response, error) {
+	var data io.Reader
 	if body != nil {
-		content = bytes.NewReader(body)
+		data = body.open()
 	}
-	req, err := http.NewRequestWithContext(ctx, method, c.base+path, content)
+	req, err := http.NewRequestWithContext(ctx, method, c.base+path, data)
 	if err != nil {
 		return nil, err
 	}
 	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
+		req.ContentLength = body.size
+		req.Header.Set("Content-Type", body.kind)
 	}
 	if key != "" {
 		req.Header.Set("Authorization", "Bearer "+key)

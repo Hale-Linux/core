@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -36,9 +37,10 @@ type rig struct {
 	windows  []string // chat and token of each time the window was opened
 	status   func() (Model, error)
 	settings string
-	out      Listener // instead of desk
-	system   System   // instead of haled
-	place    *Place   // instead of memo
+	out      Listener     // instead of desk
+	system   System       // instead of haled
+	place    *Place       // instead of memo
+	shift    atomic.Int64 // of the clock, in nanoseconds
 }
 
 const deniz = 1000
@@ -75,8 +77,9 @@ func setUp(t *testing.T, before ...func(*rig)) *rig {
 		r.place = r.pretend()
 	}
 	r.Live = NewLive(ctx, Parts{
-		Lang: "tr", UID: deniz, Log: slog.New(slog.NewTextHandler(&locked{b: &out}, nil)), Now: time.Now, Out: r.out, System: r.system, Notices: r.board, Diary: diary,
-		Pace: Pace{FailureShows: 400 * time.Millisecond, NotSeen: 60 * time.Millisecond, SameTopic: time.Minute, Aftermath: 20 * time.Millisecond, Settled: 10 * time.Millisecond, AfterLogin: time.Millisecond, News: time.Millisecond},
+		Lang: "tr", UID: deniz, Log: slog.New(slog.NewTextHandler(&locked{b: &out}, nil)), Now: r.clock, Out: r.out, System: r.system, Notices: r.board, Diary: diary,
+		State: filepath.Join(dir, "state"), Copies: filepath.Join(dir, "pictures"), Design: filepath.Join(dir, "config", "hale", "look.json"),
+		Pace: Pace{FailureShows: 400 * time.Millisecond, NotSeen: 60 * time.Millisecond, SameTopic: Normal.SameTopic, Aftermath: 20 * time.Millisecond, Settled: 10 * time.Millisecond, AfterLogin: time.Millisecond, News: time.Millisecond},
 		Looks: &Looks{Files: []string{filepath.Join(dir, "kdeglobals")}, Names: names, Now: time.Now, Run: func(_ context.Context, name string, args ...string) error {
 			if name == "plasma-apply-lookandfeel" {
 				r.write(filepath.Join(dir, "kdeglobals"), "[General]\nColorScheme=HaleGunduz\n[KDE]\nAutomaticLookAndFeel=false\n")
@@ -119,6 +122,14 @@ func (r *rig) pretend() *Place {
 			r.windows = append(r.windows, chat+" "+token)
 			return nil
 		}}
+}
+
+// clock is the time for the session. Tests move it with pass.
+func (r *rig) clock() time.Time { return time.Now().Add(time.Duration(r.shift.Load())) }
+
+func (r *rig) pass(d time.Duration) {
+	r.shift.Add(int64(d))
+	poke(r.Live.view)
 }
 
 type locked struct {
@@ -175,6 +186,7 @@ type desk struct {
 	said  []string // "kind text"
 	ends  []string
 	flows int
+	chats int
 }
 
 func (d *desk) ViewChanged(v View) {
@@ -198,6 +210,10 @@ func (d *desk) Answered(id, kind, s string) {
 func (d *desk) flowChanges() int { d.mu.Lock(); defer d.mu.Unlock(); return d.flows }
 
 func (d *desk) FlowChanged() { d.mu.Lock(); defer d.mu.Unlock(); d.flows++ }
+
+func (d *desk) ChatsChanged() { d.mu.Lock(); defer d.mu.Unlock(); d.chats++ }
+
+func (d *desk) chatChanges() int { d.mu.Lock(); defer d.mu.Unlock(); return d.chats }
 
 func (d *desk) view() View { d.mu.Lock(); defer d.mu.Unlock(); return d.last }
 

@@ -290,19 +290,24 @@ end, with the whole answer, `error` the end, with a sentence that says what did 
 **Chats.** A question of the field goes on in the last chat only for a short while:
 
 * `Ask(text)` goes on in the chat of the last request when less than two minutes have passed since it ended (its
-  answer arrived, or it failed) and otherwise begins a new one. While a request works or waits, the time does not run.
+  answer arrived, it failed, or it was stopped) and otherwise begins a new one. While a request works or waits, the time does not run.
 * When the text begins with the word `devam` or `continue` (any case; a comma or colon may follow), it goes on in the
   last chat however old it is, also after a restart, and the word is not sent. The word alone sends nothing: it makes the last chat the
-  one the next `Ask` goes on with and returns an empty id.
+  one the next `Ask` goes on with, whenever that comes, and returns an empty id. `devam et` alone is a request like any other: it is sent, in the last chat.
+  When the last chat was deleted, `Ask` begins a new one.
 * Property `Chat` s: the id of the chat that the next `Ask` goes on with, empty when a new one begins. `ChatTitle` s: its title.
 * `AskIn(s chat, s text, as pictures) → s id` asks in a chat that was chosen; an empty `chat` begins a new one. The
   two minutes and the word have no meaning here. `pictures` are absolute paths of at most 4 files of the person (PNG, JPEG, WebP, 20 MB each).
+  Memo has no way to take more than one picture with a message yet: until then a second one is `Invalid`. Pictures without a text are asked about with a sentence of the service.
+  A chat that was deleted ends in `error`, not in a new chat. While any request runs, in whatever chat, the answer is `Busy`.
 * `Chats(i limit) → s`: JSON array, newest first, without chats that hold no message:
   `[{"id", "title", "time": ms, "messages": 12, "current": true}]`
 * `History(s chat) → s`: `{"id", "title", "messages": [{"from": "you | memo", "text", "time": ms, "pictures": ["/path"], "steps": [{"name", "found", "state"}]}]}`,
-  the newest 100, oldest first. A running request is not in it; `Current()` has it, and says in `chat` where it belongs.
-* `OpenChat(s chat)` shows it in the window of the assistant. `DeleteChat(s chat)` removes it for good.
-* Signal `ChatsChanged()`. The assistant itself gets `NotAllowed` for all of these.
+  the newest 100, oldest first. `pictures` are readable copies in `$XDG_RUNTIME_DIR/hale/pictures`, in memory only, because Memo keeps its own encrypted; when they are
+  too many, the oldest messages come without. `text` is cut after 64 KB. A running request is not in it; `Current()` has it, and says in `chat` where it belongs.
+* `OpenChat(s chat)` shows it in the window of the assistant. `DeleteChat(s chat)` removes it for good, and stops the request that runs in it. Its line in the flow stays.
+* `Chats`, `History` and `DeleteChat` start Memo when it sleeps (up to 22 seconds, then `NotReady`), so ask for them when somebody opens the panel and not at login.
+* Signal `ChatsChanged()`: after a request began or ended, after `DeleteChat`, and when Memo rests again after work of its own window. A chat deleted or renamed in that window while Memo rests is only seen the next time. The assistant itself gets `NotAllowed` for these methods.
 
 In `Flow` a request to the assistant is an event with `actor` `memo`, `tool` `ask`, an empty `undo`, the
 request as `title` and the first sentences of the answer as `detail`.
@@ -349,7 +354,7 @@ does not send any about these.
 ```
 
 `picture` is the name of one of the pictures in `/usr/share/hale/avatars/NAME.png` (512x512, part of `brand`; `index.json` there has their
-order and names, `[{"name", "tr", "en"}]`) or missing. `look` is what the person chose or saw in the installer: whoever installs in the
+order and names, `[{"name", "tr", "en"}]`) or missing; `NAME` has `a-z`, `0-9`, `-` and `_`. `look` is what the person chose or saw in the installer: whoever installs in the
 dark gets a dark desktop. Missing means `night`.
 
 `memo` goes to `/usr/lib/memo/setup` as it is; the choices and ids are in its `setup.json`.
@@ -375,7 +380,8 @@ keyboard and time zone, hands `memo` to the assistant's setup, labels what the i
 * The person is an administrator (`wheel`) with the shell of the system (`fish`).
 * `picture` is copied to `/var/lib/AccountsService/icons/NAME` (0644, with the entry `Icon=` in `/var/lib/AccountsService/users/NAME`),
   where the login screen, Plasma and the settings look for it. A picture that is missing or broken is no error: the ring stays empty.
-* `look` is written into the person's settings before the first login, so that the first picture of the desktop has it already.
+* `look` is written into the person's `~/.config/kdeglobals` before the home folder gets its name (`AutomaticLookAndFeel`, and `LookAndFeelPackage` for `night` and `day`), so that the
+  first picture of the desktop has it already. `night` and `day` stay, only `auto` follows the clock. What `look` says is ignored when it is none of the three: then it is `night`.
 * `autologin` is written into the settings of `greetd` and of `plasmalogin`, whichever starts.
 * The place of the time zone goes to `/etc/hale/xdg/knighttimerc`, for the times of night and day.
 * `apps` go to `/var/lib/hale/apps.json`. `hale-apps.service` installs them when there is a network,
@@ -443,10 +449,13 @@ and go back at any time. `hale-design` (repository `design`, `/usr/bin/hale-desi
 * `hale-design` writes `$XDG_CONFIG_HOME/hale/look.json`, the finished values for both moods with the names of `tokens.json`. `hale-session` passes it on as
   property `Look` s, with change signal; it is empty without a design. The desktop takes its colours, sizes and the strip from there, live.
 
-The assistant reaches it through `sys_kde_control` (tier `session`): `design_show`, `design_apply` (`design`: the JSON), `design_undo`, `design_reset` (`fields`),
-`design_palette` (`file`). haled runs `hale-design` as the person, the change appears in the flow in one sentence and can be taken back there.
+The assistant reaches it through `sys_kde_control`: `design_show` and `design_palette` (`file`, a whole path) only look (tier `read`, nothing in the flow); `design_apply` (`design`: the JSON,
+at most 16 KB without blanks), `design_undo` (`id`, empty for the last change) and `design_reset` (`fields`, names between blanks or commas) change something (tier `session`). haled runs `hale-design` as the person, the change appears in the flow in one sentence and can be taken back there.
 `design_reset` without `fields` takes everything back. The assistant asks the person in the chat first and sends it with `confirmed` `yes` only after a clear yes;
 without that haled changes nothing and answers with this rule. Single fields need no question.
+* haled runs `apply --dry-run` first, so mistakes come back before anybody is asked. Whatever `hale-design` prints, `notes` and `errors` included, goes to the assistant unchanged in `output`.
+* The sentence of the flow is made from the first part of each name in `changed`: "Renkler, çizgi ve terminal değişti".
+* `undo ID` brings back the state before the change `ID`. `undo` and `reset` answer like `apply`, with an `id` of their own, so that they can be taken back as well.
 
 ## 9. The side panel
 

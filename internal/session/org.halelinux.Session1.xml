@@ -17,6 +17,11 @@
     <property name="Pending" type="i" access="read"/>
     <property name="Mood" type="s" access="read"/>
     <property name="MoodChoice" type="s" access="read"/>
+    <!-- The chat that the next Ask goes on with; empty when it begins a new one. -->
+    <property name="Chat" type="s" access="read"/>
+    <property name="ChatTitle" type="s" access="read"/>
+    <!-- The look that the person made (CONTRACTS.md, section 8), as JSON. Empty without one. -->
+    <property name="Look" type="s" access="read"/>
     <method name="Ask">
       <arg name="text" direction="in" type="s"/>
       <arg name="id" direction="out" type="s"/>
@@ -48,11 +53,32 @@
     <method name="SetMood">
       <arg name="mood" direction="in" type="s"/>
     </method>
+    <method name="AskIn">
+      <arg name="chat" direction="in" type="s"/>
+      <arg name="text" direction="in" type="s"/>
+      <arg name="pictures" direction="in" type="as"/>
+      <arg name="id" direction="out" type="s"/>
+    </method>
+    <method name="Chats">
+      <arg name="limit" direction="in" type="i"/>
+      <arg name="chats" direction="out" type="s"/>
+    </method>
+    <method name="History">
+      <arg name="chat" direction="in" type="s"/>
+      <arg name="history" direction="out" type="s"/>
+    </method>
+    <method name="OpenChat">
+      <arg name="chat" direction="in" type="s"/>
+    </method>
+    <method name="DeleteChat">
+      <arg name="chat" direction="in" type="s"/>
+    </method>
     <signal name="Answer">
       <arg name="id" type="s"/>
       <arg name="kind" type="s"/>
       <arg name="text" type="s"/>
     </signal>
     <signal name="FlowChanged"/>
+    <signal name="ChatsChanged"/>
   </interface>
 </node>

@@ -18,6 +18,20 @@
     {"id": "01KDX000000000000000000001", "ago": "14h38m", "actor": "user", "tool": "sys_package_env", "action": "bootc_upgrade", "title": {"tr": "Sistem güncellendi", "en": "System updated"},
      "detail": {"tr": "Önceki sürüm duruyor.", "en": "The previous version is still there."}, "state": "done", "undo": "yes"}
   ],
+  "chats": [
+    {"id": "demo-trip", "title": {"tr": "Kapadokya için üç gün", "en": "Three days in Cappadocia"}, "ago": "19h", "messages": [
+      {"from": "you", "text": {"tr": "hafta sonu kapadokyaya gidiyoruz, üç günlük bir plan yapar mısın", "en": "we are going to cappadocia this weekend, can you plan three days"}},
+      {"from": "memo", "text": {"tr": "Cuma öğleden sonra Göreme, cumartesi gün doğumunda Aşk Vadisi, pazar Ihlara. Cumartesi sabahı soğuk, kalın bir şey al. Planı Belgeler’e koydum.",
+        "en": "Göreme on Friday afternoon, Love Valley at sunrise on Saturday, Ihlara on Sunday. Saturday morning is cold, take something warm. The plan is in Documents."},
+       "steps": [{"name": {"tr": "Hava durumuna baktı", "en": "Checked the weather"}, "found": {"tr": "Cumartesi sabahı 2 derece.", "en": "2 degrees on Saturday morning."}},
+        {"name": {"tr": "Dosyayı yazdı", "en": "Wrote a file"}}]}
+    ]},
+    {"id": "demo-battery", "title": {"tr": "Pili ne bitiriyor", "en": "What drains the battery"}, "ago": "45h", "messages": [
+      {"from": "you", "text": {"tr": "pil neden bu kadar çabuk bitiyor", "en": "why does the battery run down so fast"}},
+      {"from": "memo", "text": {"tr": "Ekran parlaklığı en yüksekte, en çok onu harcıyor. Yarıya indirirsen yaklaşık iki saat kazanırsın.",
+        "en": "The screen is at full brightness and uses the most. Half of it gives you about two more hours."}}
+    ]}
+  ],
   "scenes": {
     "wifi": [
       {"wait": 0, "mark": "idle", "state": "idle", "detail": {"tr": "yazmaya başla", "en": "start typing"}},

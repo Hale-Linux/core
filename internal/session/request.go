@@ -22,6 +22,9 @@ const (
 type request struct {
 	id, ask  string
 	chat     string
+	only     bool     // in no other chat
+	paths    []string // of its pictures
+	files    attached
 	began    time.Time
 	ended    time.Time
 	state    string // Working until it ends
@@ -30,6 +33,7 @@ type request struct {
 	steps    []memo.Step
 	question *question
 	stop     func(cause error)
+	over     chan struct{} // closed when nothing happens any more
 	pieces   pieces
 }
 
@@ -86,6 +90,15 @@ func shown(s memo.Step, lang string) api.Step {
 	return api.Step{Name: ph.Doing.In(lang), Found: found, State: Working}
 }
 
+// ended is a step of a request that is over. The system goes on with what is not
+// finished.
+func ended(s api.Step, lang string) api.Step {
+	if s.State == Working {
+		s.State, s.Found = done, words.GoesOn.In(lang)
+	}
+	return s
+}
+
 // current is the request as contract 4 has it. waiting is what haled wants to
 // have approved for it, if anything.
 func (r *request) current(lang string, waiting []api.Pending) api.Current {
@@ -93,11 +106,11 @@ func (r *request) current(lang string, waiting []api.Pending) api.Current {
 	if r == nil {
 		return c
 	}
-	c.ID, c.Ask, c.State, c.Answer = r.id, r.ask, r.state, r.answer
+	c.ID, c.Chat, c.Ask, c.State, c.Answer = r.id, r.chat, r.ask, r.state, r.answer
 	for _, s := range r.steps {
 		one := shown(s, lang)
-		if !r.running() && one.State == Working { // the system goes on with it
-			one.State, one.Found = done, words.GoesOn.In(lang)
+		if !r.running() {
+			one = ended(one, lang)
 		}
 		c.Steps = append(c.Steps, one)
 	}

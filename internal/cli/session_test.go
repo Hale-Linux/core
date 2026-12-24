@@ -44,6 +44,9 @@ func (d *desktop) Ask(ask string) (string, error) {
 	if err := d.did("ask " + ask); err != nil {
 		return "", err
 	}
+	if ask == "devam" { // only the word
+		return "", nil
+	}
 	d.set(func() { go d.play("R1") })
 	return "R1", nil
 }
@@ -113,6 +116,10 @@ func TestDesktop(t *testing.T) {
 	}
 	if got := d.calls(); got != "flow, undo E1, ask soru, current" { // so that no message follows
 		t.Errorf("called: %s", got)
+	}
+	heard = nil
+	if err := c.Ask(ctx, "devam", hear); err != nil || !slices.Equal(heard, []string{"onward "}) {
+		t.Errorf("the word alone: %q, %v", heard, err)
 	}
 	d.plays(func(id string) { d.out.Answered(id, session.KindError, "Olmadı, sebebi şu.") })
 	if err := c.Ask(ctx, "soru", hear); err == nil || err.(*problem).text.TR != "Olmadı, sebebi şu." {

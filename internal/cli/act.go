@@ -279,6 +279,8 @@ func (a *App) ask(ctx context.Context, args []string) error {
 	streamed := &strings.Builder{}
 	err = s.Ask(ctx, question, func(kind, piece string) {
 		switch kind {
+		case "onward":
+			fmt.Fprintln(a.Out, text.New("Son sohbet açık, yazmaya devam et.", "The last chat is open, go on writing.").In(a.Lang))
 		case "step":
 			fmt.Fprintln(a.Err, a.dim("· "+piece))
 		case "text":

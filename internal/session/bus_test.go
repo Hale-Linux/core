@@ -3,6 +3,7 @@ package session
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"slices"
@@ -48,6 +49,16 @@ func (s *stub) Flow(int, int64) ([]api.Event, error) { return nil, s.did("flow")
 func (s *stub) Decide(id string, allow bool) error {
 	return s.did(map[bool]string{true: "yes ", false: "no "}[allow] + id)
 }
+
+func (s *stub) AskIn(chat, ask string, pictures []string) (string, error) {
+	return "R2", s.did("askin " + chat + " " + ask + " " + strings.Join(pictures, ","))
+}
+func (s *stub) Chats(limit int) ([]api.Chat, error) {
+	return nil, s.did(fmt.Sprint("chats ", limit))
+}
+func (s *stub) History(c string) (api.History, error) { return api.History{}, s.did("history " + c) }
+func (s *stub) OpenChat(c string) error               { return s.did("open " + c) }
+func (s *stub) DeleteChat(c string) error             { return s.did("delete " + c) }
 
 func (s *stub) did(what string) error {
 	s.mu.Lock()
@@ -123,15 +134,16 @@ func TestMemoCannotAnswerItself(t *testing.T) {
 		return "ok"
 	}
 	all := func() []string {
-		return []string{call("Decide", "q", true), call("Decide", "q", false), call("Undo", "E"), call("Retry", "E")}
+		return []string{call("Decide", "q", true), call("Decide", "q", false), call("Undo", "E"), call("Retry", "E"),
+			call("AskIn", "c", "a", []string{"/p"}), call("Chats", int32(5)), call("History", "c"), call("OpenChat", "c"), call("DeleteChat", "c")}
 	}
 	got, called := all(), src.fails(nil)
-	if !slices.Equal(got, []string{"ok", "ok", "ok", "ok"}) || !slices.Equal(called, []string{"yes q", "no q", "undo E", "retry E"}) {
+	if !slices.Equal(got, slices.Repeat([]string{"ok"}, 9)) || !slices.Equal(called, []string{"yes q", "no q", "undo E", "retry E", "askin c a /p", "chats 5", "history c", "open c", "delete c"}) {
 		t.Errorf("a person: %q, called %q", got, called)
 	}
 	isMemo.Store(true)
 	got, called = all(), src.fails(nil)
-	if !slices.Equal(got, []string{"NotAllowed", "ok", "NotAllowed", "NotAllowed"}) || !slices.Equal(called, []string{"no q"}) {
+	if !slices.Equal(got, append([]string{"NotAllowed", "ok"}, slices.Repeat([]string{"NotAllowed"}, 7)...)) || !slices.Equal(called, []string{"no q"}) {
 		t.Errorf("Memo: %q, called %q", got, called)
 	}
 }
@@ -182,6 +194,7 @@ type late struct{ atomic.Pointer[Bus] }
 func (l *late) ViewChanged(v View)             { l.do(func(b *Bus) { b.ViewChanged(v) }) }
 func (l *late) Answered(id, kind, text string) { l.do(func(b *Bus) { b.Answered(id, kind, text) }) }
 func (l *late) FlowChanged()                   { l.do((*Bus).FlowChanged) }
+func (l *late) ChatsChanged()                  { l.do((*Bus).ChatsChanged) }
 
 func (l *late) do(tell func(*Bus)) {
 	if b := l.Load(); b != nil {

@@ -51,6 +51,9 @@ type View struct {
 	Pending    int32
 	Mood       string
 	MoodChoice string
+	Chat       string // where the next question goes on
+	ChatTitle  string
+	Look       string // JSON
 }
 
 func (v View) properties(lang string) map[string]any {
@@ -59,6 +62,7 @@ func (v View) properties(lang string) map[string]any {
 		"Step": v.Step, "Steps": v.Steps, "Since": v.Since, "Ready": v.Ready,
 		"Configured": v.Model.Configured, "ModelKind": v.Model.Kind, "ModelName": v.Model.Name,
 		"Pending": v.Pending, "Mood": v.Mood, "MoodChoice": v.MoodChoice,
+		"Chat": v.Chat, "ChatTitle": busText(v.ChatTitle), "Look": v.Look,
 	}
 }
 
@@ -75,6 +79,11 @@ type Source interface {
 	OpenApproval() error
 	OpenAssistant() error
 	SetMood(choice string) error
+	AskIn(chat, text string, pictures []string) (string, error)
+	Chats(limit int) ([]api.Chat, error)
+	History(chat string) (api.History, error)
+	OpenChat(chat string) error
+	DeleteChat(chat string) error
 }
 
 // Listener hears about changes of a Source. All methods may be called from any
@@ -83,6 +92,7 @@ type Listener interface {
 	ViewChanged(View)
 	Answered(id, kind, text string)
 	FlowChanged()
+	ChatsChanged()
 }
 
 // Errors a Source returns for what a caller did wrong or cannot have now.
@@ -166,6 +176,9 @@ func (b *Bus) Answered(id, kind, text string) { b.emit("Answer", id, kind, busTe
 
 // FlowChanged tells the desktop to read the flow again.
 func (b *Bus) FlowChanged() { b.emit("FlowChanged") }
+
+// ChatsChanged tells the desktop to read the chats again.
+func (b *Bus) ChatsChanged() { b.emit("ChatsChanged") }
 
 // busText leaves out what cannot be in a text on the bus. The bus closes the
 // connection of whoever sends it.

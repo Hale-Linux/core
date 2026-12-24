@@ -1,7 +1,11 @@
 package session
 
 import (
+	"bytes"
 	"context"
+	"errors"
+	"image"
+	"image/png"
 	"log/slog"
 	"net"
 	"os"
@@ -216,5 +220,76 @@ func TestRealFailures(t *testing.T) {
 	r.soon("it is gone", func() bool { return !r.desk.view().Ready })
 	if now := r.end(r.ask("merhaba")); now.Answer != "Merhaba." {
 		t.Errorf("woken up: %+v", now)
+	}
+}
+
+// Chats, pictures and deletion as the real Memo has them.
+func TestRealChats(t *testing.T) {
+	r := setUpReal(t, model)
+	r.ready()
+	r.end(r.ask("merhaba"))
+	first := r.desk.view().Chat
+	if h, err := r.History(first); err != nil || len(h.Messages) != 2 || h.Messages[0].Text != "merhaba" || h.Messages[1].Text != "Merhaba." || h.Messages[0].Time == 0 {
+		t.Fatalf("%+v, %v", h, err)
+	}
+	var b bytes.Buffer
+	if err := png.Encode(&b, image.NewGray(image.Rect(0, 0, 64, 64))); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(r.home, "masa üstü.png")
+	r.write(file, b.String())
+	id, err := r.AskIn("", "şuna bak", []string{file})
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := r.end(id)
+	if now.State != done || now.Chat == first {
+		t.Fatalf("%+v", now)
+	}
+	h, err := r.History(now.Chat)
+	if err != nil || len(h.Messages) != 2 || h.Messages[0].Text != "şuna bak" || len(h.Messages[0].Pictures) != 1 {
+		t.Fatalf("%+v, %v", h, err)
+	}
+	if got, err := os.ReadFile(h.Messages[0].Pictures[0]); err != nil || len(got) == 0 {
+		t.Errorf("%d bytes, %v", len(got), err)
+	}
+	chats, err := r.Chats(10)
+	if err != nil || len(chats) != 2 {
+		t.Fatalf("%+v, %v", chats, err)
+	}
+	if err := r.DeleteChat(now.Chat); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.DeleteChat(now.Chat); !errors.Is(err, ErrUnknown) {
+		t.Errorf("deleted twice: %v", err)
+	}
+	if _, err := r.History(now.Chat); !errors.Is(err, ErrUnknown) {
+		t.Errorf("it still has a history: %v", err)
+	}
+	for _, pictures := range [][]string{nil, {file}} {
+		if id, err = r.AskIn(now.Chat, "orada mısın", pictures); err != nil {
+			t.Fatal(err)
+		}
+		if gone := r.end(id); gone.State != Failed || !strings.Contains(gone.Answer, "Bu sohbet artık yok") {
+			t.Errorf("%+v", gone)
+		}
+	}
+	if chats, err := r.Chats(10); err != nil || len(chats) != 1 || chats[0].ID != first {
+		t.Errorf("%+v, %v", chats, err)
+	}
+
+	// Deleted while it works.
+	id = r.ask("yüze kadar say")
+	r.soon("it speaks", func() bool { return len(r.Current().Answer) > 100 })
+	chat := r.Current().Chat
+	if err := r.DeleteChat(chat); err != nil {
+		t.Fatal(err)
+	}
+	if now := r.end(id); now.State != cancelled {
+		t.Errorf("%+v", now)
+	}
+	time.Sleep(300 * time.Millisecond) // it must not come back with what was said
+	if _, err := r.History(chat); !errors.Is(err, ErrUnknown) {
+		t.Errorf("the chat is back: %v", err)
 	}
 }

@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -25,7 +26,9 @@ type Memo struct {
 	activity map[string]string
 	changed  chan struct{}
 	chats    int
-	answers  map[string]chan bool     // open questions
+	answers  map[string]chan bool        // open questions
+	talks    map[string][]map[string]any // messages by chat
+	order    []string
 	working  map[string]chan struct{} // chats at work; closed when they shall stop
 
 	// Play answers a request. It gets the message and the chat, and writes with
@@ -33,8 +36,11 @@ type Memo struct {
 	Play func(turn *Turn)
 	// Sent are the requests that came in, as "chat: message".
 	Sent []string
-	// Refuse makes it forget its chats.
+	// Refuse makes it forget the chat of the next request.
 	Refuse bool
+	// Titles are the names of chats, Pictures what /api/image shows, by its path.
+	Titles   map[string]string
+	Pictures map[string][]byte
 	// Old makes it one from before there were keys. Otherwise it writes a new one
 	// whenever it wakes, before its address, and answers nobody without it.
 	Old bool
@@ -43,7 +49,8 @@ type Memo struct {
 // NewMemo returns an assistant that sleeps. address is the file where it says
 // where it is once it is awake.
 func NewMemo(t *testing.T, address string) *Memo {
-	return &Memo{t: t, address: address, activity: map[string]string{"state": "idle"}, changed: make(chan struct{}), answers: map[string]chan bool{}, working: map[string]chan struct{}{}}
+	return &Memo{t: t, address: address, activity: map[string]string{"state": "idle"}, changed: make(chan struct{}), answers: map[string]chan bool{}, working: map[string]chan struct{}{},
+		talks: map[string][]map[string]any{}, Titles: map[string]string{}, Pictures: map[string][]byte{}}
 }
 
 // Wake starts it.
@@ -51,7 +58,12 @@ func (m *Memo) Wake() {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/mascot/activity", m.follow)
 	mux.HandleFunc("POST /api/chats/new", m.newChat)
+	mux.HandleFunc("GET /api/chats", m.list)
+	mux.HandleFunc("GET /api/messages", m.messages)
+	mux.HandleFunc("GET /api/image", m.picture)
+	mux.HandleFunc("POST /api/chats/delete", m.delete)
 	mux.HandleFunc("POST /api/send/stream", m.send)
+	mux.HandleFunc("POST /api/send_file/stream", m.send)
 	mux.HandleFunc("POST /api/agent/permission", m.permit)
 	mux.HandleFunc("POST /api/chats/stop", func(_ http.ResponseWriter, r *http.Request) {
 		m.mu.Lock()
@@ -172,33 +184,50 @@ func (m *Memo) newChat(w http.ResponseWriter, r *http.Request) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.chats++
-	fmt.Fprintf(w, `{"id":"chat%d"}`, m.chats)
+	chat := fmt.Sprintf("chat%d", m.chats)
+	m.talks[chat], m.order = nil, append(m.order, chat)
+	fmt.Fprintf(w, `{"id":%q}`, chat)
 }
 
 func (m *Memo) send(w http.ResponseWriter, r *http.Request) {
-	b := body(r)
+	var b map[string]string
+	picture := ""
+	if strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/") {
+		b, picture = m.upload(r)
+	} else {
+		b = body(r)
+	}
+	chat := b["chat_id"]
 	m.mu.Lock()
 	refuse, play := m.Refuse, m.Play
 	m.Refuse = false
-	m.Sent = append(m.Sent, b["chat_id"]+": "+b["message"])
+	_, known := m.talks[chat]
+	m.Sent = append(m.Sent, chat+": "+b["message"])
 	m.mu.Unlock()
-	if refuse {
+	switch {
+	case refuse:
 		http.Error(w, "no such chat", http.StatusNotFound)
+		return
+	case !known: // it only finds out when the stream is open
+		event(w, map[string]any{"error": "sohbet bulunamadı: " + chat, "done": true})
 		return
 	}
 	// As in the real one, the work goes on when nobody listens any more.
 	turn := &Turn{memo: m, w: w, stop: make(chan struct{}), Message: b["message"]}
 	m.mu.Lock()
-	m.working[b["chat_id"]] = turn.stop
+	m.working[chat] = turn.stop
 	m.mu.Unlock()
+	m.say(chat, "user", b["message"], picture, nil)
 	play(turn)
 	if !turn.ended {
+		// It writes the answer down before it says that this was all.
+		m.say(chat, "assistant", turn.said, "", turn.events)
 		turn.End("")
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.working[b["chat_id"]] == turn.stop {
-		delete(m.working, b["chat_id"])
+	if m.working[chat] == turn.stop {
+		delete(m.working, chat)
 	}
 }
 
@@ -222,6 +251,8 @@ type Turn struct {
 	w       http.ResponseWriter
 	stop    chan struct{}
 	ended   bool
+	said    string
+	events  []any
 }
 
 // Gone tells whether it was told to stop.
@@ -230,6 +261,7 @@ func (t *Turn) Gone() <-chan struct{} { return t.stop }
 // Event sends an event of the agent.
 func (t *Turn) Event(e map[string]any) {
 	raw, _ := json.Marshal(e)
+	t.events = append(t.events, e)
 	event(t.w, map[string]any{"content": string(raw), "finish_reason": "agent_event"})
 }
 
@@ -272,6 +304,7 @@ func (t *Turn) Ask(request, step, tool, args string) bool {
 
 // Final sends the answer in one piece, twice, the way the agent does at the end.
 func (t *Turn) Final(s string) {
+	t.said = s
 	t.Event(map[string]any{"type": "final_response", "content": s})
 	event(t.w, map[string]any{"content": s})
 }

@@ -131,6 +131,10 @@ func here(bus, system *dbus.Conn, lang string, log *slog.Logger) (p session.Part
 		state = filepath.Join(home, ".local", "state")
 	}
 	state = filepath.Join(state, "hale")
+	config := os.Getenv("XDG_CONFIG_HOME")
+	if !filepath.IsAbs(config) {
+		config = filepath.Join(home, ".config")
+	}
 	const enough = 512 << 10 // of requests in one file, three are kept
 	diary, err := journal.Open(filepath.Join(state, "requests"), enough)
 	if err != nil {
@@ -149,6 +153,9 @@ func here(bus, system *dbus.Conn, lang string, log *slog.Logger) (p session.Part
 		System:  systembus.New(system),
 		Diary:   diary,
 		Looks:   &session.Looks{Files: session.Settings(home, os.Getenv), Names: names, Run: session.Outside, Now: time.Now},
+		State:   state,
+		Copies:  filepath.Join(dir, "hale", "pictures"),
+		Design:  filepath.Join(config, "hale", "look.json"),
 		Notices: notify.New(bus, "Memo", "com.memo.memo_flutter"),
 	}, nil
 }

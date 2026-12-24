@@ -1,6 +1,9 @@
 package session
 
 import (
+	"encoding/json"
+	"io"
+	"os"
 	"time"
 
 	"github.com/Hale-Linux/core/internal/watch"
@@ -37,4 +40,30 @@ func (l *Live) follow(files []string, changed func()) {
 
 func (l *Live) followLooks() {
 	l.follow(l.Looks.Files[:min(2, len(l.Looks.Files))], l.readMood)
+}
+
+// maxLook is far more than a look needs.
+const maxLook = 64 << 10
+
+// readLook returns the look that the person made. A file that is not there, too
+// large or broken counts as none: the desktop then looks as it came.
+func readLook(file string) string {
+	f, err := os.Open(file)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	raw, err := io.ReadAll(io.LimitReader(f, maxLook+1))
+	var object map[string]json.RawMessage
+	if err != nil || len(raw) > maxLook || json.Unmarshal(raw, &object) != nil || object == nil {
+		return ""
+	}
+	return busText(string(raw))
+}
+
+func (l *Live) followDesign() {
+	l.follow([]string{l.Design}, func() {
+		look := readLook(l.Design)
+		l.change(func() { l.look = look })
+	})
 }

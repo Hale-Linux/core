@@ -1,0 +1,124 @@
+package memotest
+
+import (
+	"encoding/base64"
+	"encoding/json"
+	"io"
+	"net/http"
+	"slices"
+	"time"
+)
+
+// The chats of the pretend assistant. It answers like the real one, with its
+// quirks: null for an empty list, times to the minute, an English name for chats
+// without one, and one file with a message, whatever is sent.
+
+// say adds a message to a chat, unless the chat is gone.
+func (m *Memo) say(chat, role, content, picture string, events []any) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, ok := m.talks[chat]; ok {
+		m.talks[chat] = append(m.talks[chat], map[string]any{"role": role, "content": content, "image_path": picture, "sent_at": time.Now().Format(time.RFC3339), "agent_events": events})
+	}
+}
+
+// Put adds a chat with messages.
+func (m *Memo) Put(chat, title string, messages ...map[string]any) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if !slices.Contains(m.order, chat) {
+		m.order = append(m.order, chat)
+	}
+	m.talks[chat], m.Titles[chat] = messages, title
+}
+
+// Lose deletes a chat, as somebody in its window would.
+func (m *Memo) Lose(chat string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.talks, chat)
+	m.order = slices.DeleteFunc(m.order, func(c string) bool { return c == chat })
+}
+
+// Heard is Sent, for looking while it works.
+func (m *Memo) Heard() []string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return slices.Clone(m.Sent)
+}
+
+// Has tells whether a chat is there.
+func (m *Memo) Has(chat string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	_, ok := m.talks[chat]
+	return ok
+}
+
+func (m *Memo) list(w http.ResponseWriter, _ *http.Request) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var all []map[string]any
+	for _, chat := range slices.Backward(m.order) {
+		title := m.Titles[chat]
+		if title == "" {
+			title = "New Chat"
+		}
+		all = append(all, map[string]any{"id": chat, "title": title, "updated_at": time.Now().Format("2006-01-02 15:04"), "msg_count": len(m.talks[chat])})
+	}
+	_ = json.NewEncoder(w).Encode(all)
+}
+
+func (m *Memo) messages(w http.ResponseWriter, r *http.Request) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	all, ok := m.talks[r.URL.Query().Get("chat_id")]
+	if !ok {
+		http.Error(w, "chat not found", http.StatusNotFound)
+		return
+	}
+	_ = json.NewEncoder(w).Encode(all)
+}
+
+func (m *Memo) delete(w http.ResponseWriter, r *http.Request) {
+	chat := body(r)["id"]
+	if !m.Has(chat) {
+		http.Error(w, "session not found: "+chat, http.StatusInternalServerError)
+		return
+	}
+	m.Lose(chat)
+	_, _ = io.WriteString(w, `{"ok":true}`)
+}
+
+func (m *Memo) picture(w http.ResponseWriter, r *http.Request) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	raw, ok := m.Pictures[r.URL.Query().Get("path")]
+	if !ok {
+		http.Error(w, "not found", http.StatusNotFound)
+		return
+	}
+	_ = json.NewEncoder(w).Encode(map[string]string{"data": "data:image/png;base64," + base64.StdEncoding.EncodeToString(raw)})
+}
+
+func (m *Memo) upload(r *http.Request) (fields map[string]string, path string) {
+	if err := r.ParseMultipartForm(50 << 20); err != nil {
+		m.t.Error(err)
+		return nil, ""
+	}
+	f, head, err := r.FormFile("file")
+	if err != nil {
+		m.t.Error(err)
+		return nil, ""
+	}
+	defer f.Close()
+	raw, err := io.ReadAll(f)
+	if err != nil {
+		m.t.Error(err)
+	}
+	path = "/sealed/" + head.Filename
+	m.mu.Lock()
+	m.Pictures[path] = raw
+	m.mu.Unlock()
+	return map[string]string{"chat_id": r.FormValue("chat_id"), "message": r.FormValue("message")}, path
+}

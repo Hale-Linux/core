@@ -79,6 +79,7 @@ var (
 	saidSilent = text.New("Memo yarıda sustu, yanıt gelmedi. Yeniden dene.", "Memo went silent halfway and there is no answer. Try again.")
 	saidBroken = text.New("Memo yarıda kapandı, yanıt gelmedi. Yeniden dene.", "Memo stopped halfway and there is no answer. Try again.")
 	saidNo     = text.New("Memo isteğini almadı. Birazdan yeniden dene.", "Memo did not take your request. Try again in a moment.")
+	saidGone   = text.New("Bu sohbet artık yok, isteğin iletilmedi. Yeni bir sohbette yeniden sor.", "This chat is gone, so your request was not sent. Ask again in a new chat.")
 	saidError  = text.New("Yanıt gelmedi, Memo’nun kullandığı model hata verdi. Birazdan yeniden dene ya da Memo’da başka bir model seç.",
 		"There is no answer because the model Memo uses reported an error. Try again in a moment or choose another model in Memo.")
 )
@@ -92,6 +93,8 @@ func why(err error, lang string) string {
 		return words.Cancelled.In(lang)
 	case errors.Is(err, errAsleep), errors.Is(err, memo.ErrStranger):
 		return saidAsleep.In(lang)
+	case errors.Is(err, memo.ErrNoChat):
+		return saidGone.In(lang)
 	case errors.Is(err, memo.ErrSilent):
 		return saidSilent.In(lang)
 	case errors.As(err, &remote):
