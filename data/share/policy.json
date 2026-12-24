@@ -58,5 +58,5 @@
     "node": "nodejs npm git",
     "flutter": "git curl unzip xz zip clang cmake ninja-build gtk3-devel mesa-libGLU"
   },
-  "snapshots": {"targets": {"home": "/var/home", "system": "/var"}, "store": "/var/lib/hale/snapshots", "keep": 10}
+  "snapshots": {"store": "/var/lib/hale/snapshots", "keep": 10}
 }

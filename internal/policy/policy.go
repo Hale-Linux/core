@@ -127,9 +127,8 @@ type File struct {
 	Boxes       map[string]string `json:"boxes"`
 	BoxPackages map[string]string `json:"box_packages"`
 	Snapshots   struct {
-		Targets map[string]string `json:"targets"`
-		Store   string            `json:"store"`
-		Keep    int               `json:"keep"`
+		Store string `json:"store"`
+		Keep  int    `json:"keep"`
 	} `json:"snapshots"`
 }
 
@@ -211,7 +210,6 @@ func (p *Policy) overlay(name string) error {
 	next := p.File
 	next.Tiers = maps.Clone(p.Tiers)
 	next.Boxes, next.BoxPackages = maps.Clone(p.Boxes), maps.Clone(p.BoxPackages)
-	next.Snapshots.Targets = maps.Clone(p.Snapshots.Targets)
 	next.Protected = nil
 	if err := json.Unmarshal(raw, &next); err != nil {
 		return fmt.Errorf("%s: %w", name, err)
