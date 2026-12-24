@@ -423,10 +423,19 @@ func TestSandboxFolder(t *testing.T) {
 	if ran.As != 1000 || slices.Contains(ran.Args, "--share-net") || !slices.Contains(ran.Args, "--unshare-all") || slices.Contains(ran.Args, "--bind") {
 		t.Errorf("got %+v", ran)
 	}
+	named := []string{}
 	for i, a := range ran.Args {
 		if (a == "--ro-bind" || a == "--bind") && ran.Args[i+1] != "/usr" {
 			t.Errorf("the sandbox can see %s", ran.Args[i+1])
 		}
+		if a == "--ro-bind-try" {
+			named = append(named, ran.Args[i+1])
+		}
+	}
+	// Programs ask who they run as, and git and ssh give up without an answer. What
+	// only root may read is of no business to anybody in there.
+	if !slices.Contains(named, "/etc/passwd") || !slices.Contains(named, "/etc/group") || slices.ContainsFunc(named, func(f string) bool { return strings.Contains(f, "shadow") }) {
+		t.Errorf("the sandbox knows of %v", named)
 	}
 }
 

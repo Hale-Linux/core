@@ -278,7 +278,7 @@ func sandboxRun(_ context.Context, w *World, c Call) (*Plan, error) {
 	}
 	args := []string{"/usr/bin/bwrap", "--unshare-all", "--die-with-parent", "--new-session", "--clearenv",
 		"--ro-bind", "/usr", "/usr", "--symlink", "usr/bin", "/bin", "--symlink", "usr/bin", "/sbin", "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64"}
-	for _, f := range []string{"/etc/alternatives", "/etc/ld.so.cache", "/etc/nsswitch.conf", "/etc/pki", "/etc/ssl", "/etc/crypto-policies", "/etc/localtime"} {
+	for _, f := range []string{"/etc/alternatives", "/etc/ld.so.cache", "/etc/nsswitch.conf", "/etc/passwd", "/etc/group", "/etc/pki", "/etc/ssl", "/etc/crypto-policies", "/etc/localtime"} {
 		args = append(args, "--ro-bind-try", f, f)
 	}
 	args = append(args, "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--tmpfs", "/run")
