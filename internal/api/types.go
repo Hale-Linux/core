@@ -162,6 +162,13 @@ type Asker struct {
 	Path  string `json:"path"`
 }
 
+// Locked stands for the requests of a person whose screen is locked.
+type Locked struct {
+	UID     uint32 `json:"uid"`
+	Count   int    `json:"count"`
+	Account string `json:"account"` // as in Asked
+}
+
 // Asked tells who wants it and why.
 type Asked struct {
 	Asker

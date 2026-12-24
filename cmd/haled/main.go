@@ -118,7 +118,8 @@ func serve(log *slog.Logger, root string, idle time.Duration) error {
 		Root:     root, Now: time.Now, NewID: id.New, Settle: 2 * time.Second, Subvolume: computer.Subvolume,
 	}
 	front := server.New(log, version.Version)
-	front.Engine = engine.New(world, book, &computer.Seats{Conn: conn, People: people}, front, log)
+	seats := &computer.Seats{Conn: conn, People: people}
+	front.Engine = engine.New(world, book, seats, front, log)
 	front.Start = func() error {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
@@ -144,7 +145,13 @@ func serve(log *slog.Logger, root string, idle time.Duration) error {
 	if err := front.ServeBus(conn); err != nil {
 		return err
 	}
-	watchLogins(ctx, conn, front.Engine)
+	if err := seats.Follow(ctx, func() {
+		look, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+		front.Engine.SeatsChanged(look)
+	}); err != nil {
+		log.Error("cannot follow who is logged in", "error", err)
+	}
 	if err := sd.Notify("READY=1\nSTATUS=" + string(rules.Mode())); err != nil {
 		log.Warn("cannot tell systemd that all is well", "error", err)
 	}
@@ -163,7 +170,8 @@ func serve(log *slog.Logger, root string, idle time.Duration) error {
 				debug.FreeOSMemory()
 				slim = true
 			}
-			if idle == 0 || !front.Idle(idle) {
+			// It has to know whether the screen of whoever is logged in was locked.
+			if idle == 0 || !seats.Empty() || !front.Idle(idle) {
 				continue
 			}
 			log.Info("nothing to do, until next time")
@@ -186,30 +194,6 @@ func leave(front *server.Server) error {
 	err := sd.Notify("STOPPING=1")
 	front.Engine.Close()
 	return err
-}
-
-// watchLogins withdraws the questions of people whose session ends.
-func watchLogins(ctx context.Context, conn *dbus.Conn, e *engine.Engine) {
-	signals := make(chan *dbus.Signal, 16)
-	conn.Signal(signals)
-	_ = conn.AddMatchSignal(dbus.WithMatchInterface("org.freedesktop.login1.Manager"), dbus.WithMatchMember("SessionRemoved"))
-	go func() {
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case s, ok := <-signals:
-				if !ok {
-					return
-				}
-				if s.Name == "org.freedesktop.login1.Manager.SessionRemoved" {
-					look, cancel := context.WithTimeout(ctx, 10*time.Second)
-					e.Leave(look)
-					cancel()
-				}
-			}
-		}
-	}()
 }
 
 // carryOver takes people and settings into another version of the system, or into

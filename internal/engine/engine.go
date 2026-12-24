@@ -36,8 +36,12 @@ type Caller struct {
 type Seats interface {
 	// Present reports whether a person has an active session on this computer.
 	Present(ctx context.Context, uid uint32) (bool, error)
-	// Locked reports whether the screen of that session is locked.
-	Locked(ctx context.Context, uid uint32) bool
+	// Standing says how a person stands who is asked something.
+	Standing(ctx context.Context, uid uint32) (action.Standing, error)
+	// Reveal is called when somebody at the keyboard has proved to be a person, and
+	// Cover when an approval screen has closed.
+	Reveal(uid uint32)
+	Cover()
 	// Admin reports whether a person administers the computer.
 	Admin(uid uint32) bool
 }
@@ -45,7 +49,7 @@ type Seats interface {
 // Listener hears about changes. Its methods return quickly.
 type Listener interface {
 	EventsChanged()
-	PendingChanged([]api.Pending)
+	PendingChanged(Questions)
 	ModeChanged(policy.Mode)
 	// Show asks for the approval screen.
 	Show()

@@ -6,6 +6,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"maps"
+	"slices"
 	"time"
 
 	"github.com/Hale-Linux/core/internal/action"
@@ -22,13 +24,10 @@ func (e *Engine) ask(ctx context.Context, j *job, plan *action.Plan, verdict pol
 		e.settle(j, outcome{state: api.StateRefused, detail: why, reason: why.EN, silent: true})
 		return false
 	}
-	if e.seats.Locked(ctx, j.by.UID) {
-		verdict = policy.Password // somebody else may be at the keyboard
-	}
 	now := e.world.Now()
-	p := pendingOf(j, plan, verdict, now.UnixMilli(), now.Add(e.Times.Expire).UnixMilli())
+	p := pendingOf(j, plan, verdict, e.standing(ctx, j.by.UID), now.UnixMilli(), now.Add(e.Times.Expire).UnixMilli())
 	if !e.write(j, func(r *journal.Record) bool {
-		j.waiting, j.yes = &p, make(chan bool, 1)
+		j.waiting, j.verdict, j.yes = &p, verdict, make(chan bool, 1)
 		r.State, r.Title, r.Detail = api.StateWaiting, plan.Titles.Will, text.New("Onayını bekliyor.", "Waiting for you.")
 		j.expiry = time.AfterFunc(e.Times.Expire, func() { e.withdraw(j, errExpired) })
 		return true
@@ -73,10 +72,19 @@ func (e *Engine) enough(j *job) text.T {
 	return text.T{}
 }
 
-func pendingOf(j *job, plan *action.Plan, verdict policy.Verdict, created, expires int64) api.Pending {
+// standing never promises more than is known: in doubt the screen is locked.
+func (e *Engine) standing(ctx context.Context, uid uint32) action.Standing {
+	st, err := e.seats.Standing(ctx, uid)
+	if err != nil {
+		return action.Standing{Locked: true, Behind: true}
+	}
+	return st
+}
+
+func pendingOf(j *job, plan *action.Plan, verdict policy.Verdict, st action.Standing, created, expires int64) api.Pending {
 	p := api.Pending{ID: j.id, Created: created, Expires: expires, UID: j.by.UID, Title: plan.Titles.Will, Rows: plan.Rows, Undo: plan.Undo,
-		Needs: api.NeedsHold, Asked: api.Asked{Asker: j.asker, Quote: j.reason}}
-	if verdict == policy.Password {
+		Needs: api.NeedsHold, Asked: api.Asked{Asker: j.asker, Account: st.Account, Quote: j.reason}}
+	if verdict == policy.Password || st.Behind { // behind: somebody else may be at the keyboard
 		p.Needs = api.NeedsPassword
 	}
 	if p.Rows == nil {
@@ -106,6 +114,7 @@ var (
 	errChanged = decline("Bu sırada bilgisayarda bir şey değişti. Yeniden bak.", "Something on the computer has changed in the meantime. Look again.")
 	errKind    = decline("Bu istek başka bir onay istiyor.", "This request needs another kind of approval.")
 	errTwice   = decline("Bu onay zaten işleniyor.", "This approval is being handled already.")
+	errShut    = decline("Ekran bu sırada kilitlendi. Önce parolanı yaz.", "The screen was locked in the meantime. Type your password first.")
 )
 
 // Approve lets a waiting job go on. It counts once, for exactly what was on the
@@ -136,9 +145,12 @@ func (e *Engine) Approve(ctx context.Context, id, hash, with string) error {
 		e.mu.Unlock()
 	}()
 
-	if ok, err := e.seats.Present(ctx, j.by.UID); err != nil || !ok {
+	if st, err := e.seats.Standing(ctx, j.by.UID); err != nil || !st.Here {
 		e.withdraw(j, errAway)
 		return errGone
+	}
+	if with == api.NeedsPassword { // the approval screen has checked it
+		e.seats.Reveal(j.by.UID)
 	}
 	// The computer may have changed since the question was asked. Work it out
 	// again: only what was read may be done.
@@ -160,17 +172,19 @@ func (e *Engine) Approve(ctx context.Context, id, hash, with string) error {
 	if verdict == policy.Run {
 		verdict = policy.Hold // the rules became milder while the question was open
 	}
-	if e.seats.Locked(ctx, j.by.UID) {
-		verdict = policy.Password
+	st := e.standing(ctx, j.by.UID)
+	if st.Locked {
+		go e.Announce()
+		return errShut
 	}
-	now := pendingOf(j, plan, verdict, shown.Created, shown.Expires)
+	now := pendingOf(j, plan, verdict, st, shown.Created, shown.Expires)
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if j.settled() || j.waiting == nil {
 		return errGone
 	}
 	if now.Hash != shown.Hash && !(shown.Needs == api.NeedsPassword && sameBut(now, shown)) {
-		j.waiting, j.plan = &now, plan
+		j.waiting, j.plan, j.verdict = &now, plan, verdict
 		go e.Announce()
 		return errChanged
 	}
@@ -184,7 +198,7 @@ func (e *Engine) Approve(ctx context.Context, id, hash, with string) error {
 }
 
 // sameBut reports whether two questions differ only in that the second one asked
-// for more than is needed now, such as when the screen was unlocked meanwhile.
+// for more than is needed now, such as when the person came to the front meanwhile.
 func sameBut(now, shown api.Pending) bool {
 	now.Needs, now.Hash, shown.Hash = shown.Needs, "", ""
 	a, err1 := json.Marshal(now)
@@ -212,12 +226,80 @@ func (e *Engine) Refuse(id string) error {
 	return nil
 }
 
+// Questions is what waits for somebody, as far as the approval screen may show it.
+type Questions struct {
+	Count int // all of it
+	Items []api.Pending
+	// Locked is there instead of items while the screen of a person is locked.
+	Locked *api.Locked
+}
+
 // Announce hands out the list of questions. Whoever hears several lists hears
 // the newest one last.
 func (e *Engine) Announce() {
 	e.asking.Lock()
 	defer e.asking.Unlock()
-	e.out.PendingChanged(e.allPending())
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	stand := map[uint32]action.Standing{}
+	for _, p := range e.allPending() {
+		if _, ok := stand[p.UID]; !ok {
+			stand[p.UID] = e.standing(ctx, p.UID)
+		}
+	}
+	e.out.PendingChanged(e.questions(stand))
+}
+
+// questions asks everything the way that is right for how people stand now, and
+// sorts out what may be shown.
+func (e *Engine) questions(stand map[uint32]action.Standing) Questions {
+	e.mu.Lock()
+	for _, j := range e.jobs {
+		if st, ok := stand[j.by.UID]; ok && j.waiting != nil {
+			if p := pendingOf(j, j.plan, j.verdict, st, j.waiting.Created, j.waiting.Expires); p.Hash != j.waiting.Hash {
+				j.waiting = &p
+			}
+		}
+	}
+	e.mu.Unlock()
+	q := Questions{Items: []api.Pending{}}
+	held := map[uint32]int{}
+	for _, p := range e.allPending() {
+		q.Count++
+		if st, ok := stand[p.UID]; ok && st.Locked {
+			held[p.UID]++
+		} else if ok { // otherwise it has just come, and a list with it follows
+			q.Items = append(q.Items, p)
+		}
+	}
+	// Whoever is in front has to show first who they are. Otherwise what can be
+	// answered comes before what is locked.
+	for _, uid := range slices.Sorted(maps.Keys(held)) {
+		if st := stand[uid]; !st.Behind || len(q.Items) == 0 && q.Locked == nil {
+			q.Locked = &api.Locked{UID: uid, Count: held[uid], Account: st.Account}
+			if !st.Behind {
+				q.Items = []api.Pending{}
+				break
+			}
+		}
+	}
+	return q
+}
+
+// Reveal shows the requests of a person whose screen was locked: the approval
+// screen has checked their password.
+func (e *Engine) Reveal(uid uint32) {
+	e.seats.Reveal(uid)
+	e.Announce()
+}
+
+// Cover is called when an approval screen has closed. What was revealed on top of a
+// lock screen is locked again.
+func (e *Engine) Cover() {
+	e.seats.Cover()
+	if len(e.allPending()) > 0 {
+		e.Announce()
+	}
 }
 
 // Show opens the approval screen for a person who wants to see it.
@@ -246,10 +328,12 @@ func (e *Engine) show(wanted bool) {
 	}
 }
 
-// Leave settles what a person asked for who is no longer there.
-func (e *Engine) Leave(ctx context.Context) {
-	for _, p := range e.allPending() {
-		if ok, err := e.seats.Present(ctx, p.UID); err == nil && !ok {
+// SeatsChanged is called when somebody has come or gone or has locked their screen.
+// It settles what a person asked for who is no longer there.
+func (e *Engine) SeatsChanged(ctx context.Context) {
+	open := e.allPending()
+	for _, p := range open {
+		if st, err := e.seats.Standing(ctx, p.UID); err == nil && !st.Here {
 			e.mu.Lock()
 			j := e.find(p.ID)
 			e.mu.Unlock()
@@ -257,6 +341,9 @@ func (e *Engine) Leave(ctx context.Context) {
 				e.withdraw(j, errAway)
 			}
 		}
+	}
+	if len(open) > 0 {
+		e.Announce()
 	}
 }
 

@@ -27,17 +27,20 @@ type screen struct {
 type message struct {
 	Event string         `json:"ev"` // pending, show, result
 	Items *[]api.Pending `json:"items,omitempty"`
-	ID    string         `json:"id,omitempty"`
-	OK    *bool          `json:"ok,omitempty"`
-	Text  *text.T        `json:"text,omitempty"`
+	// Locked is there instead of items while the screen of a person is locked.
+	Locked *api.Locked `json:"locked,omitempty"`
+	ID     string      `json:"id,omitempty"`
+	OK     *bool       `json:"ok,omitempty"`
+	Text   *text.T     `json:"text,omitempty"`
 }
 
 // order is one line from the approval screen.
 type order struct {
-	Op   string `json:"op"` // subscribe, approve, refuse
+	Op   string `json:"op"` // subscribe, approve, refuse, reveal
 	ID   string `json:"id"`
 	Hash string `json:"hash"`
 	With string `json:"with"` // hold, password
+	UID  uint32 `json:"uid"`  // whose password was right
 }
 
 // ServeScreens talks to approval screens until l is closed. Whoever is not uid
@@ -84,6 +87,7 @@ func (c *screen) read() {
 		delete(c.server.screens, c)
 		c.server.mu.Unlock()
 		close(c.gone)
+		c.server.Engine.Cover()
 	}()
 	lines := bufio.NewScanner(c.conn)
 	lines.Buffer(make([]byte, 4<<10), maxBody)
@@ -97,6 +101,8 @@ func (c *screen) read() {
 		switch o.Op {
 		case "subscribe":
 			c.subscribe()
+		case "reveal":
+			c.server.Engine.Reveal(o.UID)
 		case "approve", "refuse":
 			c.busy <- struct{}{}
 			go func() {
@@ -142,8 +148,6 @@ func (c *screen) answer(o order) {
 	}
 	c.send(message{Event: "result", ID: o.ID, OK: &ok, Text: &said})
 }
-
-func (c *screen) pending(items []api.Pending) { c.send(message{Event: "pending", Items: &items}) }
 
 // send never waits: a screen that does not read is of no use to anybody.
 func (c *screen) send(m message) {

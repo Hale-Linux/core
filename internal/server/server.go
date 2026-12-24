@@ -6,7 +6,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Hale-Linux/core/internal/api"
 	"github.com/Hale-Linux/core/internal/engine"
 	"github.com/Hale-Linux/core/internal/policy"
 )
@@ -61,11 +60,11 @@ func (s *Server) EventsChanged() { s.signal("EventsChanged") }
 func (s *Server) ModeChanged(m policy.Mode) { s.signal("ModeChanged", string(m)) }
 
 // PendingChanged implements engine.Listener.
-func (s *Server) PendingChanged(items []api.Pending) {
+func (s *Server) PendingChanged(q engine.Questions) {
 	for _, one := range s.allScreens() {
-		one.pending(items)
+		one.send(message{Event: "pending", Items: &q.Items, Locked: q.Locked})
 	}
-	s.signal("PendingChanged", uint32(len(items)))
+	s.signal("PendingChanged", uint32(q.Count))
 }
 
 func (s *Server) signal(name string, args ...any) {

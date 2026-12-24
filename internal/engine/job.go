@@ -40,8 +40,9 @@ type job struct {
 	rec      journal.Record
 	plan     *action.Plan
 	ring     int
-	waiting  *api.Pending // while the person is asked
-	deciding bool         // an approval is being checked
+	waiting  *api.Pending   // while the person is asked
+	verdict  policy.Verdict // what the rules say to that, whoever sits there
+	deciding bool           // an approval is being checked
 	expiry   *time.Timer
 	yes      chan bool // buffered; the person's decision
 	approved bool

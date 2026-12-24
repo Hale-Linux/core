@@ -97,28 +97,6 @@ func TestChangeBehindTheQuestion(t *testing.T) {
 	same(t, b.Done(), nil)
 }
 
-func TestLockedScreenNeedsPassword(t *testing.T) {
-	b := newBench(t)
-	p := b.wants(memo, restart)
-	b.Mu.Lock()
-	b.Screen[deniz] = true
-	b.Mu.Unlock()
-	if err := b.Approve(t.Context(), p.ID, p.Hash, p.Needs); err == nil {
-		t.Fatal("holding a key must not be enough when the screen was locked meanwhile")
-	}
-	now := b.Pending(memo)[0]
-	if now.Needs != api.NeedsPassword {
-		t.Fatalf("got %+v", now)
-	}
-	b.Mu.Lock()
-	b.Screen[deniz] = false
-	b.Mu.Unlock()
-	b.approve(now) // more than is needed by now
-	if a := b.send(memo, restart); a.Status != api.StatusOK {
-		t.Errorf("got %+v", a)
-	}
-}
-
 func TestOthersSeeAndDoNothing(t *testing.T) {
 	b := newBench(t)
 	stranger := Caller{UID: ada, Actor: api.ActorUser}

@@ -145,3 +145,12 @@ type Person struct {
 type People interface {
 	Person(uid uint32) (Person, error)
 }
+
+// Standing is how a person stands to the keyboard of this computer.
+type Standing struct {
+	Here   bool // they are logged in
+	Locked bool // their screen was locked, and nobody has proved since to be them
+	Behind bool // more than one person is logged in, and another one is in front
+	// Account is their login name while more than one person is logged in.
+	Account string
+}

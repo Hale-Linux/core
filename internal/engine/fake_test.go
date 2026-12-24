@@ -30,8 +30,9 @@ type bench struct {
 	dir   string
 	local string
 
-	mu    sync.Mutex
-	shows int
+	mu     sync.Mutex
+	shows  int
+	screen Questions // what the approval screen has
 }
 
 func newBench(t *testing.T) *bench {
@@ -65,10 +66,10 @@ func (b *bench) start() {
 	b.t.Cleanup(func() { e.Close(); j.Close() })
 }
 
-func (b *bench) EventsChanged()               {}
-func (b *bench) PendingChanged([]api.Pending) {}
-func (b *bench) ModeChanged(policy.Mode)      {}
-func (b *bench) Show()                        { b.mu.Lock(); b.shows++; b.mu.Unlock() }
+func (b *bench) EventsChanged()             {}
+func (b *bench) PendingChanged(q Questions) { b.mu.Lock(); b.screen = q; b.mu.Unlock() }
+func (b *bench) ModeChanged(policy.Mode)    {}
+func (b *bench) Show()                      { b.mu.Lock(); b.shows++; b.mu.Unlock() }
 
 func service(action, unit string) api.Request {
 	return api.Request{Tool: "sys_systemd_manage", Action: action, Args: map[string]string{"unit": unit}}
@@ -111,6 +112,12 @@ func (b *bench) retry(by Caller, event string) api.Answer {
 	again := patient
 	again.Fresh = true
 	return b.said(b.Retry(b.t.Context(), by, event, again))
+}
+
+func (b *bench) onScreen() Questions {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.screen
 }
 
 func (b *bench) shown() int {

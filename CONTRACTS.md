@@ -218,7 +218,11 @@ then sends `with: "password"`. haled rejects an approval whose hash, id or kind 
   When PAM accepts the password of `uid` it sends `reveal`, haled answers with the requests as usual, and holding
   Enter is enough again for what needs `hold`. An approval with the password proves the person as well.
 * A `LockedHint` that goes back to false on its own changes nothing. A new login begins unlocked. When the
-  approval screen closes while the session's own lock screen is still there, the session counts as locked again.
+  approval screen closes (its connection ends) while the session's own lock screen is still there, the session
+  counts as locked again. A session that is older than a minute when haled starts counts as locked as well,
+  because nobody can tell what was before.
+* With two people logged in, the one in front comes first: while that screen is locked there is only `locked` for
+  them. Otherwise the list has what can be answered, and `locked` comes for the other one when nothing else is left.
 * A line has either requests or `locked`, never both. An approval for a locked session is answered with a
   `result` that is not `ok`.
 * haled starts `hale-approve.service` when somebody wants to see the screen and nobody is subscribed.

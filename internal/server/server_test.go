@@ -143,9 +143,11 @@ func (a *approver) say(format string, args ...any) {
 type heard struct {
 	Ev    string        `json:"ev"`
 	Items []api.Pending `json:"items"`
-	ID    string        `json:"id"`
-	OK    bool          `json:"ok"`
-	Text  struct{ TR, EN string }
+	// Locked is only there while the screen of a person is locked.
+	Locked *api.Locked `json:"locked"`
+	ID     string      `json:"id"`
+	OK     bool        `json:"ok"`
+	Text   struct{ TR, EN string }
 }
 
 // until reads until a message is what one waits for.
@@ -201,6 +203,45 @@ func TestFromRequestToDeed(t *testing.T) {
 		t.Errorf("got %+v", h)
 	}
 	if got := r.Done(); len(got) != 1 {
+		t.Errorf("done: %q", got)
+	}
+}
+
+// Behind a lock the screen has a number, until it says that the password was right.
+func TestReveal(t *testing.T) {
+	r := newRig(t, func(r *rig) { r.Engine.Times.Hold = 50 * time.Millisecond })
+	keeper := r.approver()
+	keeper.say(`{"op":"subscribe"}`)
+	r.With(func() { r.Screen[worldtest.Deniz], r.Shut[worldtest.Deniz] = true, true })
+	r.execute(restart)
+	locked := func(h heard) bool {
+		if h.Ev == "pending" && h.Locked != nil && len(h.Items) > 0 {
+			t.Errorf("both at once: %+v", h)
+		}
+		return h.Ev == "pending" && h.Locked != nil
+	}
+	if h := keeper.until(locked); *h.Locked != (api.Locked{UID: worldtest.Deniz, Count: 1}) || h.Items == nil {
+		t.Errorf("got %+v", h)
+	}
+	screen := r.approver()
+	screen.say(`{"op":"subscribe"}`)
+	screen.until(locked)
+	screen.say(`{"op":"reveal","uid":%d}`, worldtest.Ada) // that is somebody else
+	screen.until(locked)
+	screen.say(`{"op":"reveal","uid":%d}`, worldtest.Deniz)
+	p := screen.until(withItems(1)).Items[0]
+	if p.Needs != api.NeedsHold || p.Asked.Quote != restart.Reason {
+		t.Errorf("got %+v", p)
+	}
+	// It is closed without an answer, and the lock screen is still there.
+	screen.conn.Close()
+	keeper.until(withItems(1))
+	keeper.until(locked)
+	keeper.say(`{"op":"approve","id":%q,"hash":%q,"with":"hold"}`, p.ID, p.Hash)
+	if h := keeper.until(result); h.OK || h.Text.TR != "Ekran bu sırada kilitlendi. Önce parolanı yaz." {
+		t.Errorf("got %+v", h)
+	}
+	if got := r.Done(); len(got) != 0 {
 		t.Errorf("done: %q", got)
 	}
 }

@@ -34,7 +34,9 @@ type Computer struct {
 	Ports    []string
 	Profile  string // of power
 	Away     map[uint32]bool
-	Screen   map[uint32]bool // locked
+	Screen   map[uint32]bool // was locked, and nobody has given the password since
+	Shut     map[uint32]bool // the lock screen is still there
+	Front    uint32          // of two people who are logged in; 0 while there is one
 	Boom     bool            // the next look at a service crashes
 	Gate     chan struct{}   // changes of services wait for it when set
 	// Newer is the version of the system that the update server has; without it there
@@ -50,7 +52,7 @@ type Computer struct {
 
 // New returns a computer with a few services.
 func New() *Computer {
-	c := &Computer{Profile: "balanced", Away: map[uint32]bool{}, Screen: map[uint32]bool{}, Services: map[string]*action.Unit{
+	c := &Computer{Profile: "balanced", Away: map[uint32]bool{}, Screen: map[uint32]bool{}, Shut: map[uint32]bool{}, Services: map[string]*action.Unit{
 		"bluetooth.service": {ID: "bluetooth.service", Load: "loaded", Active: "active", File: "enabled"},
 		"cups.service":      {ID: "cups.service", Load: "loaded", Active: "inactive", File: "disabled"},
 		"haled.service":     {ID: "haled.service", Load: "loaded", Active: "active", File: "enabled"},
@@ -254,11 +256,27 @@ func (c *Computer) Present(_ context.Context, uid uint32) (bool, error) {
 	return !c.Away[uid], nil
 }
 
-// Locked implements engine.Seats.
-func (c *Computer) Locked(_ context.Context, uid uint32) bool {
+// Standing implements engine.Seats.
+func (c *Computer) Standing(_ context.Context, uid uint32) (action.Standing, error) {
 	c.Mu.Lock()
 	defer c.Mu.Unlock()
-	return c.Screen[uid]
+	st := action.Standing{Here: !c.Away[uid], Locked: c.Screen[uid], Behind: c.Front != 0 && c.Front != uid}
+	if p, err := c.Person(uid); err == nil && c.Front != 0 {
+		st.Account = p.Name
+	}
+	return st, nil
+}
+
+// Reveal implements engine.Seats.
+func (c *Computer) Reveal(uid uint32) { c.With(func() { c.Screen[uid] = false }) }
+
+// Cover implements engine.Seats.
+func (c *Computer) Cover() {
+	c.With(func() {
+		for uid, shut := range c.Shut {
+			c.Screen[uid] = c.Screen[uid] || shut
+		}
+	})
 }
 
 // Admin implements engine.Seats.
