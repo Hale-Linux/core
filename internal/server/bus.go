@@ -14,7 +14,9 @@ import (
 	"github.com/Hale-Linux/core/internal/api"
 	"github.com/Hale-Linux/core/internal/dbusx"
 	"github.com/Hale-Linux/core/internal/engine"
+	"github.com/Hale-Linux/core/internal/grants"
 	"github.com/Hale-Linux/core/internal/mood"
+	"github.com/Hale-Linux/core/internal/text"
 )
 
 //go:embed org.halelinux.System1.xml
@@ -197,6 +199,35 @@ func (m methods) SetMood(sender dbus.Sender, mood string) *dbus.Error {
 		}
 		return m.bus.server.Mood(by.UID, mood)
 	})
+}
+
+// widgetGrant is a grant with the sentences that the person agreed to.
+type widgetGrant struct {
+	grants.Grant
+	Text []text.T `json:"text"`
+}
+
+func (m methods) GetWidgetGrants(sender dbus.Sender) (string, *dbus.Error) {
+	out := map[string]widgetGrant{}
+	if err := m.with(sender, false, func(_ context.Context, by engine.Caller) error {
+		all, err := m.bus.server.Grants.All(by.UID)
+		for name, g := range all {
+			one := widgetGrant{Grant: g, Text: []text.T{}}
+			for _, wish := range g.Allows {
+				one.Text = append(one.Text, action.Sentence(wish))
+			}
+			out[name] = one
+		}
+		return err
+	}); err != nil {
+		return "", err
+	}
+	return encode(out)
+}
+
+// KeepWidgetGrants only ever takes rights away, so nobody is asked.
+func (m methods) KeepWidgetGrants(sender dbus.Sender, names []string) *dbus.Error {
+	return m.with(sender, false, func(_ context.Context, by engine.Caller) error { return m.bus.server.Grants.Keep(by.UID, names) })
 }
 
 func (m methods) Cancel(sender dbus.Sender, event string) *dbus.Error {

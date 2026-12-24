@@ -70,7 +70,7 @@ func widgetSource(s string) (string, error) {
 			out[name] = *words
 			continue
 		}
-		if string(bytes.Join(bytes.Fields(files[name]), nil)) == keepFile {
+		if string(bytes.Join(bytes.Fields(files[name]), nil)) == keepFile && name != widgetAbout { // the wishes are in that one
 			out[name] = json.RawMessage(keepFile)
 			continue
 		}
@@ -89,7 +89,7 @@ func widgetSource(s string) (string, error) {
 		out[name] = map[string]string{"base64": base64.StdEncoding.EncodeToString(raw)}
 	}
 	main, sent := out[widgetMain].(string)
-	about, told := out[widgetAbout].(string)
+	about, _ := out[widgetAbout].(string)
 	var object map[string]json.RawMessage
 	switch {
 	case texts > widgetText:
@@ -98,7 +98,7 @@ func widgetSource(s string) (string, error) {
 		return "", fmt.Errorf("more than %d MB in all", widgetAll>>20)
 	case out[widgetMain] == nil || sent && strings.TrimSpace(main) == "":
 		return "", errors.New(widgetMain + " is missing")
-	case out[widgetAbout] == nil || told && (json.Unmarshal([]byte(about), &object) != nil || object == nil):
+	case json.Unmarshal([]byte(about), &object) != nil || object == nil:
 		return "", errors.New(widgetAbout + " is missing or not a JSON object")
 	}
 	return compact(out)
@@ -113,12 +113,17 @@ func compact(v any) (string, error) {
 	return strings.TrimSpace(b.String()), err
 }
 
+// plainTitle is what the author of a widget calls it, without marks that could end the
+// quotation around it.
+func plainTitle(s string) string {
+	return text.Clean(strings.NewReplacer("“", "", "”", "", `"`, "").Replace(s), 40)
+}
+
 // widgetTitles names the widget in the words of its author, always in quotation
 // marks, so that they cannot pass for words of Hale.
 func widgetTitles(c changed, will, did, someWill, someDid text.T) Titles {
 	t := designTitles
-	plain := strings.NewReplacer("“", "", "”", "", `"`, "")
-	tr, en := text.Clean(plain.Replace(c.Title.TR), 40), text.Clean(plain.Replace(c.Title.EN), 40)
+	tr, en := plainTitle(c.Title.TR), plainTitle(c.Title.EN)
 	if tr == "" || en == "" {
 		t.Will, t.Done = someWill, someDid
 		return t
@@ -143,19 +148,19 @@ func widgetGoneTitles(c changed) Titles {
 
 // widget plans a change of one widget. hale-design looks at it before anybody is
 // asked, so that mistakes come to light first.
-func (w *World) widget(ctx context.Context, c Call, verb, input string, titles func(changed) Titles, nothing text.T) (*Plan, error) {
+func (w *World) widget(ctx context.Context, c Call, verb, input string, titles func(changed) Titles, nothing text.T) (*Plan, changed, error) {
 	args := []string{"widget", verb, c.Args["name"]}
 	would, _, err := w.change(ctx, c.UID, input, append(slices.Clone(args), "--dry-run")...)
 	if err != nil {
-		return nil, err
+		return nil, would, err
 	}
 	plan := &Plan{Titles: titles(would), Undo: undoYes, Rows: []api.Row{{Label: labelHappens, Text: restOfIt}}}
 	if len(would.Changed) == 0 {
 		plan.Nothing = nothing
-		return plan, nil
+		return plan, would, nil
 	}
 	plan.Do = w.changing(c.UID, input, args, titles)
-	return plan, nil
+	return plan, would, nil
 }
 
 func widgetPut(ctx context.Context, w *World, c Call) (*Plan, error) {
@@ -170,14 +175,50 @@ func widgetPut(ctx context.Context, w *World, c Call) (*Plan, error) {
 	if len(input) > widgetInput {
 		return nil, problem("Bu parça çok büyük, hiçbir şey değişmedi.", "This is too large. Nothing was changed.", "written as JSON the files are longer than 1.5 MB")
 	}
-	plan, err := w.widget(ctx, c, "put", input, widgetPutTitles, itsNothing)
+	var files map[string]json.RawMessage
+	var main, about string
+	_ = json.Unmarshal([]byte(c.Args["files"]), &files)
+	_ = json.Unmarshal(files[widgetMain], &main)
+	_ = json.Unmarshal(files[widgetAbout], &about)
+	wishes, _, err := wishesOf(about)
 	if err != nil {
 		return nil, err
 	}
-	var files map[string]json.RawMessage
-	var main string
-	_ = json.Unmarshal([]byte(c.Args["files"]), &files)
-	_ = json.Unmarshal(files[widgetMain], &main)
+	plan, would, err := w.widget(ctx, c, "put", input, widgetPutTitles, itsNothing)
+	if err != nil {
+		return nil, err
+	}
+	p, err := w.permit(ctx, c, wishes, would.Title, would.New)
+	if err != nil {
+		return nil, err
+	}
+	if p.needed && plan.Do == nil { // the source is the same, only the grant is missing
+		plan, err = widgetAllow(ctx, w, c)
+		if err == nil {
+			plan.Hold = true
+		}
+		return plan, err
+	}
+	if p.needed {
+		plan.Hold = true
+		plan.Rows = append(plan.Rows, p.rows()...)
+	}
+	if do := plan.Do; do != nil && len(wishes) > 0 {
+		plan.Do = func(ctx context.Context, tell Tell) (Result, error) {
+			res, err := do(ctx, tell)
+			if err != nil {
+				return res, err
+			}
+			if reach := p.reach(); !reach.Empty() {
+				res.Detail = reach
+			}
+			// Written last: when it stops in between, the widget has no rights.
+			if p.needed && w.keep(p) != nil {
+				res.Detail = text.New("İzni kaydedilemedi, parça izinsiz çalışıyor.", "The permission could not be kept, so it runs without.")
+			}
+			return res, nil
+		}
+	}
 	// Nobody reads 256 KB on a screen for approvals, and it would not fit through to it.
 	// What is left out is said there, and the hash of the approval covers all of it.
 	plan.Rows = append(plan.Rows, api.Row{Label: text.New("İçindekiler", "What is in it"), Text: text.New(fmt.Sprintf("%d dosya", len(files)), fmt.Sprintf("%d files", len(files))),
@@ -186,7 +227,19 @@ func widgetPut(ctx context.Context, w *World, c Call) (*Plan, error) {
 }
 
 func widgetRemove(ctx context.Context, w *World, c Call) (*Plan, error) {
-	return w.widget(ctx, c, "remove", "", widgetGoneTitles, text.New("Zaten yok.", "It is not there."))
+	plan, _, err := w.widget(ctx, c, "remove", "", widgetGoneTitles, text.New("Zaten yok.", "It is not there."))
+	if err != nil || plan.Do == nil {
+		return plan, err
+	}
+	do := plan.Do
+	plan.Do = func(ctx context.Context, tell Tell) (Result, error) {
+		// First, so that nothing is left of it whatever happens then.
+		if err := w.Grants.Drop(c.UID, c.Args["name"]); err != nil {
+			return Result{}, err
+		}
+		return do(ctx, tell)
+	}
+	return plan, nil
 }
 
 func widgetShow(_ context.Context, w *World, c Call) (*Plan, error) {

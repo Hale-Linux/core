@@ -157,6 +157,8 @@ type changed struct {
 	// These two are only there for a widget.
 	New   bool   `json:"new"`
 	Title text.T `json:"title"`
+	// Widgets are all that are there after a change; nil when nothing is said about it.
+	Widgets []string `json:"widgets"`
 }
 
 func (w *World) design(ctx context.Context, uid uint32, input string, args ...string) (string, error) {
@@ -191,6 +193,10 @@ func (w *World) changing(uid uint32, input string, args []string, titles func(ch
 		res := Result{Output: out, Title: titles(c)}
 		if len(c.Notes) > 0 {
 			res.Detail = text.New(text.Clean(c.Notes[0].TR, 200), text.Clean(c.Notes[0].EN, 200))
+		}
+		// A widget that is gone has lost its grant, also when it comes back.
+		if c.Widgets != nil && w.Grants.Keep(uid, c.Widgets) != nil {
+			res.Detail = text.New("Kalkan parçaların izinleri geri alınamadı. Hale Merkezi’nden geri alabilirsin.", "The permissions of what is gone could not be taken back. You can do it in Hale Merkezi.")
 		}
 		if id, err := designID(c.ID); err == nil {
 			res.Back = back(toolDesktop, "design_undo", map[string]string{"id": id})

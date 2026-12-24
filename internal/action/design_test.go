@@ -29,7 +29,14 @@ func (f *fake) design(a []string) (string, error) {
 		f.designs = append(f.designs, string(raw))
 		slices.Sort(names)
 		list, _ := json.Marshal(names)
-		return fmt.Sprintf(`{"ok":true,"changed":%s,"notes":[{"tr":"Yazı okunsun diye renk biraz açıldı.","en":"The colour is a little lighter, so that the text can be read."}],"id":"%d"}`+"\n", list, len(f.designs)), nil
+		there := []string{}
+		for field := range now {
+			if name, ok := strings.CutPrefix(field, "widgets."); ok {
+				there = append(there, name)
+			}
+		}
+		widgets, _ := json.Marshal(there)
+		return fmt.Sprintf(`{"ok":true,"widgets":%s,"changed":%s,"notes":[{"tr":"Yazı okunsun diye renk biraz açıldı.","en":"The colour is a little lighter, so that the text can be read."}],"id":"%d"}`+"\n", widgets, list, len(f.designs)), nil
 	}
 	switch a[0] {
 	case "show":
@@ -92,7 +99,7 @@ func (f *fake) widget(a []string, input string, now map[string]json.RawMessage, 
 		if had == nil {
 			return `{"ok":false,"errors":[{"field":"name","text":"there is no such widget"}]}`, &ExitError{Code: 1}
 		}
-		return `{"ok":true,"state":"failed","error":{"text":"clock is not defined","file":"main.qml","line":3,"time":5},"source":` + string(had) + `}`, nil
+		return `{"ok":true,"state":"failed","error":{"text":"clock is not defined","file":"main.qml","line":3,"time":5},` + strings.TrimPrefix(string(had), "{"), nil
 	case "put":
 		if strings.Contains(input, "oops") {
 			return `{"ok":false,"errors":[{"field":"files.main.qml","text":"line 1: this is not QML"}]}`, &ExitError{Code: 1}

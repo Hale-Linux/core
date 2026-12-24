@@ -213,11 +213,17 @@ func (e *Engine) decide(j *job, plan *action.Plan) (policy.Verdict, text.T) {
 	if j.by.UID == 0 {
 		return policy.Run, text.T{} // root can do all of this anyway, and nobody is there to ask
 	}
+	if plan.Less {
+		return policy.Run, text.T{}
+	}
 	if plan.Always {
 		return policy.Password, text.T{}
 	}
 	if verdict == policy.Refuse {
 		return verdict, modeLocked
+	}
+	if (plan.Hold || j.def.Asks) && verdict == policy.Run {
+		return policy.Hold, text.T{}
 	}
 	return verdict, text.T{}
 }

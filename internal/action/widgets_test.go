@@ -3,15 +3,21 @@ package action
 import (
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/Hale-Linux/core/internal/api"
+	"github.com/Hale-Linux/core/internal/memotest"
 )
 
 const clock = `{"main.qml": "Text { text: \"<b>12.00</b> & şimdi\" }", "widget.json": "{\"title\": {\"tr\": \"Saat\", \"en\": \"Clock\"}}", "dot.png": {"base64": "iVBORw0KGgo="}}`
+
+const clockPlace = `{"anchor": "top-right"}`
 
 func withClock(f *fake) { f.designs = []string{`{"widgets.saat":{"files":{}}}`} }
 
@@ -58,6 +64,7 @@ func TestWidgetSource(t *testing.T) {
 		"no about":           {source(map[string]any{"widget.json": nil}), "widget.json is missing"},
 		"about is a list":    {source(map[string]any{"widget.json": "[]"}), "widget.json is missing"},
 		"about is null":      {source(map[string]any{"widget.json": "null"}), "widget.json is missing"},
+		"about is kept":      {source(map[string]any{"widget.json": map[string]bool{"keep": true}}), "must be a text"},
 		"empty main":         {source(map[string]any{"main.qml": " \n"}), "main.qml is missing"},
 		"main is null":       {`{"main.qml":null,"widget.json":"{}"}`, "must be a text"},
 		"seventeen":          {source(many), "more than 16 files"},
@@ -162,5 +169,42 @@ func TestWidgetTitle(t *testing.T) {
 	c.Title.TR, c.Title.EN = "Saat”\n\u202eonaylandı "+strings.Repeat("a", 100), "Clock"
 	if got := widgetPutTitles(c).Done.TR; strings.ContainsAny(got, "\n\u202e") || strings.Count(got, "”") != 1 || len([]rune(got)) > 80 {
 		t.Errorf("%q", got)
+	}
+}
+
+// The names of the anchors belong to design: the examples here are held against its
+// list, if its source is next to this one.
+func TestDesignSourceAgrees(t *testing.T) {
+	source := os.Getenv("DESIGN_SOURCE")
+	if source == "" {
+		source = "../../../design"
+	}
+	raw, err := os.ReadFile(source + "/internal/schema/form.go")
+	if errors.Is(err, os.ErrNotExist) {
+		t.Skip("the source of design with widgets is not here")
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	list := regexp.MustCompile(`(?m)^var Anchors = \[\]string\{(.*)\}$`).FindSubmatch(raw)
+	if list == nil {
+		t.Fatal("design has its list of anchors somewhere else now")
+	}
+	contracts, err := os.ReadFile("../../CONTRACTS.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	examples := string(contracts) + clockPlace
+	for _, r := range memotest.Requests {
+		examples += r.Args["place"]
+	}
+	used := regexp.MustCompile(`"anchor": ?"([^"]*)"`).FindAllStringSubmatch(examples, -1)
+	if len(used) < 3 {
+		t.Errorf("only %d examples found", len(used))
+	}
+	for _, one := range used {
+		if !strings.Contains(string(list[1]), `"`+one[1]+`"`) {
+			t.Errorf("design does not know the anchor %q, only %s", one[1], list[1])
+		}
 	}
 }

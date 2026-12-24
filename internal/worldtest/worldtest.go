@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/Hale-Linux/core/internal/action"
+	"github.com/Hale-Linux/core/internal/grants"
 	"github.com/Hale-Linux/core/internal/id"
 	"github.com/Hale-Linux/core/internal/policy"
 )
@@ -76,6 +77,7 @@ func (c *Computer) World(t testing.TB, p *policy.Policy) *action.World {
 		t.Fatal(err)
 	}
 	return &action.World{Policy: p, Units: c, Programs: c, Firewall: c, Power: power{c}, People: c, Root: root, Now: time.Now, NewID: id.New,
+		Grants:    &grants.Keeper{Dir: filepath.Join(root, "grants")},
 		Subvolume: func(string) bool { c.Mu.Lock(); defer c.Mu.Unlock(); return c.Points }}
 }
 
@@ -218,6 +220,8 @@ func (c *Computer) Run(ctx context.Context, p action.Program) (string, error) {
 		}
 		c.did("make a restore point")
 		return "", os.MkdirAll(folder, 0o700)
+	case "/usr/libexec/hale/hale-widgets":
+		return `{"enforces":["confined","host","calendar"]}`, nil
 	case "/usr/bin/hale-design":
 		return c.design(p)
 	case "/usr/bin/ss", "/usr/bin/journalctl":

@@ -100,6 +100,8 @@ var system = map[string]Phrase{
 
 	"sys_kde_control/design_widget_show":   p("Masaüstü parçasına bakıyor", "Masaüstü parçasına baktı", "Checking a desktop piece", "Checked a desktop piece"),
 	"sys_kde_control/design_widget_put":    p("Masaüstü parçası hazırlıyor", "Masaüstü parçası hazırladı", "Making a desktop piece", "Made a desktop piece"),
+	"sys_kde_control/design_widget_allow":  p("Parça için izin istiyor", "Parça için izin istedi", "Asking for a permission", "Asked for a permission"),
+	"sys_kde_control/design_widget_revoke": p("Parçanın iznini geri alıyor", "Parçanın iznini geri aldı", "Taking a permission back", "Took a permission back"),
 	"sys_kde_control/design_widget_remove": p("Masaüstü parçasını kaldırıyor", "Masaüstü parçasını kaldırdı", "Removing a desktop piece", "Removed a desktop piece"),
 
 	"sys_gpu_model_orchestrator/gpu_telemetry": p("Ekran kartına bakıyor", "Ekran kartına baktı", "Checking the graphics card", "Checked the graphics card"),

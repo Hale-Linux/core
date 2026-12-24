@@ -24,6 +24,7 @@ import (
 	"github.com/Hale-Linux/core/internal/carry"
 	"github.com/Hale-Linux/core/internal/computer"
 	"github.com/Hale-Linux/core/internal/engine"
+	"github.com/Hale-Linux/core/internal/grants"
 	"github.com/Hale-Linux/core/internal/id"
 	"github.com/Hale-Linux/core/internal/journal"
 	"github.com/Hale-Linux/core/internal/mood"
@@ -119,6 +120,8 @@ func serve(log *slog.Logger, root string, idle time.Duration) error {
 		Root:     root, Now: time.Now, NewID: id.New, Settle: 2 * time.Second, Subvolume: computer.Subvolume,
 	}
 	front := server.New(log, version.Version)
+	world.Grants = &grants.Keeper{Dir: filepath.Join(root, grants.Dir), Changed: front.GrantsChanged}
+	front.Grants = world.Grants
 	front.Mood = (&mood.Keeper{Dir: filepath.Join(root, mood.Dir), Passwd: people.Passwd, Shadow: "/etc/shadow"}).Set
 	seats := &computer.Seats{Conn: conn, People: people}
 	front.Engine = engine.New(world, book, seats, front, log)

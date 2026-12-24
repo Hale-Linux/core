@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Hale-Linux/core/internal/grants"
 	"github.com/Hale-Linux/core/internal/id"
 	"github.com/Hale-Linux/core/internal/policy"
 )
@@ -36,6 +37,7 @@ type fake struct {
 	scheme   string
 	screen   string   // JSON of the display
 	designs  []string // of the person, the last one is in use
+	enforces string   // what hale-widgets announces
 	mu       sync.Mutex
 }
 
@@ -231,6 +233,7 @@ func newFake(t *testing.T) *fake {
 		Now:       func() time.Time { return time.Date(2026, 12, 24, 1, 30, 0, 0, time.FixedZone("TRT", 3*3600)) },
 		Subvolume: func(path string) bool { return strings.HasPrefix(path, root) }}
 	f.World.SetMode = p.SetMode
+	f.World.Grants = &grants.Keeper{Dir: filepath.Join(root, grants.Dir)}
 	if err := os.MkdirAll(filepath.Join(root, "var/home/deniz/Belgeler"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -238,7 +241,8 @@ func newFake(t *testing.T) *fake {
 		"journalctl": func(a []string) (string, error) { return "log line " + a[len(a)-1] + "\n", nil },
 		"systemctl":  f.systemctl, "flatpak": f.flatpak, "podman": func([]string) (string, error) { return strings.Join(f.boxes, "\n"), nil },
 		"distrobox": f.distrobox, "bootc": f.bootc, "rpm-ostree": func([]string) (string, error) { f.image = replaceAt(f.image, 1, ""); return "", nil },
-		"hale-design": f.design, "kscreen-doctor": f.kscreen, "pactl": f.pactl, "busctl": f.busctl, "plasma-apply-colorscheme": f.colors,
+		"hale-widgets": func([]string) (string, error) { return f.enforces, nil },
+		"hale-design":  f.design, "kscreen-doctor": f.kscreen, "pactl": f.pactl, "busctl": f.busctl, "plasma-apply-colorscheme": f.colors,
 		"haled": func(a []string) (string, error) { f.carried = append(f.carried, a[1]); return "", nil },
 		"bwrap": func(a []string) (string, error) { return "sandboxed: " + a[len(a)-1], nil }, "btrfs": f.btrfs,
 		"ss": func([]string) (string, error) {
@@ -435,7 +439,7 @@ func (f *fake) state() string {
 	fmt.Fprintln(&b, f.screen)
 	for _, dir := range []string{"var/lib/flatpak/app", "var/lib/hale"} {
 		_ = filepath.WalkDir(filepath.Join(f.Root, dir), func(path string, d os.DirEntry, err error) error {
-			if err == nil && !strings.HasSuffix(path, "/"+filepath.Base(dir)) && !strings.HasSuffix(path, "snapshots") && !strings.HasSuffix(path, "/1000") {
+			if err == nil && !strings.HasSuffix(path, "/"+filepath.Base(dir)) && !strings.HasSuffix(path, "snapshots") && !strings.HasSuffix(path, "/widgets") && !strings.HasSuffix(path, "/1000") {
 				fmt.Fprintln(&b, strings.TrimPrefix(path, f.Root))
 			}
 			return nil

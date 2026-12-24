@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/Hale-Linux/core/internal/engine"
+	"github.com/Hale-Linux/core/internal/grants"
 	"github.com/Hale-Linux/core/internal/mood"
 	"github.com/Hale-Linux/core/internal/policy"
 )
@@ -23,6 +24,8 @@ type Server struct {
 	Version string
 	// Mood writes down how the desktop of a person looks.
 	Mood func(uid uint32, word string) error
+	// Grants is what people allowed their widgets.
+	Grants *grants.Keeper
 	// Start starts the approval screen when it is wanted and not there.
 	Start func() error
 	// Who names a caller; tests put something else in its place.
@@ -55,6 +58,9 @@ func (s *Server) touch() {
 	s.last = time.Now()
 	s.mu.Unlock()
 }
+
+// GrantsChanged tells everybody whose grants are different now, and not which.
+func (s *Server) GrantsChanged(uid uint32) { s.signal("WidgetGrantsChanged", uid) }
 
 // EventsChanged implements engine.Listener.
 func (s *Server) EventsChanged() { s.signal("EventsChanged") }

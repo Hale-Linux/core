@@ -33,6 +33,8 @@ type Def struct {
 	Admin bool
 	// Lane names a queue: actions in the same lane run one after the other.
 	Lane string
+	// Asks is set when the person is asked in every mode.
+	Asks bool
 	// Long is set when the assistant needs a long output whole.
 	Long bool
 	// Limit is how long it may take; 0 means a minute.
@@ -90,7 +92,11 @@ type Plan struct {
 	Refuse text.T
 	// Nothing says that everything is already as it should be.
 	Nothing text.T
-	// Always asks the person, whatever the mode is.
+	// Hold asks the person in every mode, but not for the password.
+	Hold bool
+	// Less only takes rights away: nobody is ever asked.
+	Less bool
+	// Always asks the person for the password, whatever the mode is.
 	Always bool
 	// Do carries it out and checks the result.
 	Do func(ctx context.Context, tell Tell) (Result, error)
@@ -173,7 +179,7 @@ func bad(format string, args ...any) error {
 }
 
 // all is the complete list.
-var all = slices.Concat(services, packages, system, snapshots, desktop, design, widgets, graphics, network, control)
+var all = slices.Concat(services, packages, system, snapshots, desktop, design, widgets, permits, graphics, network, control)
 
 var byName = func() map[string]*Def {
 	m := make(map[string]*Def, len(all))

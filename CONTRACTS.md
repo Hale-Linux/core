@@ -158,7 +158,8 @@ when nobody can tell. Such a version is never installed on its own, and for a pe
   `hale-session` calls it at login and at every change, `auto` while the look follows the clock. Memo and all that runs below `memo.service` get `NotAllowed`.
   `hale-firstboot` writes the first one from `look` (chapter 6), before the first login. The file of an account that is gone goes away with the next change.
 * `Execute(s request) → s`, `Retry(s event) → s`: the request and answer of 3.1, for programs of Hale
-* signals `EventsChanged()`, `PendingChanged(u count)`, `ModeChanged(s)`
+* `GetWidgetGrants() → s`, `KeepWidgetGrants(as names)`: what the caller allowed their widgets, and the end of the grants of all others (section 8)
+* signals `EventsChanged()`, `PendingChanged(u count)`, `ModeChanged(s)`, `WidgetGrantsChanged(u uid)`
 
 `Execute`, `Undo`, `Retry` and `SetMode` answer as soon as it is done or the person is asked, after 3 s at
 the latest. `Undo` and `Retry` keep the first asker and the reason of that time in `asked`; `actor` is who wants it
@@ -189,11 +190,10 @@ is downloaded whose size is known (a new version of the system), with the meanin
 
 `/run/hale/approve.sock`, root only, one JSON object per line, used by `hale-approve` alone.
 
-* to haled: `{"op": "subscribe"}`, `{"op": "approve", "id", "hash", "with": "hold | password"}`, `{"op": "refuse", "id"}`,
-  `{"op": "reveal", "uid": 1000}`
-* from haled: `{"ev": "pending", "items": [Pending…]}` after subscribing and on every change,
-  `{"ev": "pending", "items": [], "locked": {"uid": 1000, "count": 2, "account": ""}}` instead of it while the session
-  is locked (see below), `{"ev": "show"}` when the desktop asks to open the screen, `{"ev": "result", "id", "ok", "text"}`
+* to haled: `{"op": "subscribe"}`, `{"op": "approve", "id", "hash", "with": "hold | password"}`, `{"op": "refuse", "id"}`, `{"op": "reveal", "uid": 1000}`
+* from haled: `{"ev": "pending", "items": [Pending…]}` after subscribing and on every change, `{"ev": "pending", "items": [], "locked": {"uid": 1000, "count": 2,
+  "account": ""}}` instead of it while the session is locked (see below), `{"ev": "show"}` when the desktop asks to open the screen, `{"ev": "result", "id", "ok",
+  "text"}`
 
 ```json
 {"id": "…", "hash": "sha256 of the canonical request", "created": 0, "expires": 0, "uid": 1000,
@@ -206,46 +206,36 @@ is downloaded whose size is known (a new version of the system), with the meanin
 
 Who asks:
 
-* `known` is true only for a name that haled has verified: `Memo` for a process whose program lies below
-  `/usr/lib/memo` and whose control group is that person's `memo.service` or one below it (the whole path is
-  compared); `Hale` and the names of desktop entries for programs below `/usr`. A missing `known` counts as false.
-* Everything else has `known` false: `who` is the file name of the program and `path` its whole path. The screen
-  shows both and calls it an unknown program, also when it is named like Memo or Hale. A program that lives
-  in a file system of its own (a container) has a path that begins with `/proc/PID/root/`.
-* A command that runs below `memo.service` without being Memo, of its shell or of another assistant that Memo runs, is refused:
-  403 on the socket, `NotAllowed` on the bus for everything that acts. It has the tools of Memo to ask with. An app with a desktop
-  entry that Memo has opened still asks in its own name. This is no wall between programs of one person, so nothing is approved
-  because of who asks.
-* `assistant` is there when Memo asks for another assistant that it runs: its name, such as `Claude`. The screen then says "Claude istiyor, Memo üzerinden" /
-  "Claude asks, through Memo". Memo says so with `"assistant": "claude-code | codex | opencode"` in the body of `execute`, `rollback` and `mode`; from any other
-  program it is ignored, an id that haled does not know counts as Memo, and nothing is decided because of it.
+* `known` is true only for a name that haled has verified: `Memo` for a process whose program lies below `/usr/lib/memo` and whose control group is that person's
+  `memo.service` or one below it (the whole path is compared); `Hale` and the names of desktop entries for programs below `/usr`. A missing `known` counts as false.
+* Everything else has `known` false: `who` is the file name of the program and `path` its whole path. The screen shows both and calls it an unknown program, also when it
+  is named like Memo or Hale. A program that lives in a file system of its own (a container) has a path that begins with `/proc/PID/root/`.
+* A command that runs below `memo.service` without being Memo, of its shell or of another assistant that Memo runs, is refused: 403 on the socket, `NotAllowed` on the bus
+  for everything that acts. It has the tools of Memo to ask with. An app with a desktop entry that Memo has opened still asks in its own name. This is no wall between
+  programs of one person, so nothing is approved because of who asks.
+* `assistant` is there when Memo asks for another assistant that it runs: its name, such as `Claude`. The screen then says "Claude istiyor, Memo üzerinden" / "Claude
+  asks, through Memo". Memo says so with `"assistant": "claude-code | codex | opencode"` in the body of `execute`, `rollback` and `mode`; from any other program it is
+  ignored, an id that haled does not know counts as Memo, and nothing is decided because of it.
 * `account` is the login name of the person, sent only while more than one person is logged in.
-* `quote` is the reason that the program gave, and the screens call it that: "Memo'nun verdiği gerekçe" / "The
-  reason Memo gave", for others "Programın verdiği gerekçe" / "The reason the program gave". It is never shown
-  as something that the person wrote.
+* `quote` is the reason that the program gave, and the screens call it that: "Memo'nun verdiği gerekçe" / "The reason Memo gave", for others "Programın verdiği gerekçe" /
+  "The reason the program gave". It is never shown as something that the person wrote.
 
-`hale-approve` checks the password itself through PAM (service `hale-approve`, user = `uid`) and only
-then sends `with: "password"`. haled rejects an approval whose hash, id or kind does not match.
+`hale-approve` checks the password itself through PAM (service `hale-approve`, user = `uid`) and only then sends `with: "password"`. haled rejects an approval whose hash,
+id or kind does not match.
 
-* `text` in `result` is `{"tr", "en"}`. It comes when haled has taken the answer, not when the work is
-  done; the request leaves `items` at the same moment.
-* What is about to happen is looked at once more after the approval. If it has changed, nothing is done
-  and the request comes back with a new hash.
-* With more than one person logged in, a request of somebody whose session is not in front `needs` the
-  password, whatever it is about.
-* haled remembers that a session was locked; it follows logind, also through sleep. Until the right password
-  was given on the approval screen the screen gets `locked` instead of the requests: whose session it is, how
-  many of their requests wait, and the account as in `asked`. It shows that and a password field, nothing else.
-  When PAM accepts the password of `uid` it sends `reveal`, haled answers with the requests as usual, and holding
-  Enter is enough again for what needs `hold`. An approval with the password proves the person as well.
-* A `LockedHint` that goes back to false on its own changes nothing. A new login begins unlocked. When the
-  approval screen closes (its connection ends) while the session's own lock screen is still there, the session
-  counts as locked again. A session that is older than a minute when haled starts counts as locked as well,
-  because nobody can tell what was before.
-* With two people logged in, the one in front comes first: while that screen is locked there is only `locked` for
-  them. Otherwise the list has what can be answered, and `locked` comes for the other one when nothing else is left.
-* A line has either requests or `locked`, never both. An approval for a locked session is answered with a
-  `result` that is not `ok`.
+* `text` in `result` is `{"tr", "en"}`. It comes when haled has taken the answer, not when the work is done; the request leaves `items` at the same moment.
+* What is about to happen is looked at once more after the approval. If it has changed, nothing is done and the request comes back with a new hash.
+* With more than one person logged in, a request of somebody whose session is not in front `needs` the password, whatever it is about.
+* haled remembers that a session was locked; it follows logind, also through sleep. Until the right password was given on the approval screen the screen gets `locked`
+  instead of the requests: whose session it is, how many of their requests wait, and the account as in `asked`. It shows that and a password field, nothing else. When PAM
+  accepts the password of `uid` it sends `reveal`, haled answers with the requests as usual, and holding Enter is enough again for what needs `hold`. An approval with the
+  password proves the person as well.
+* A `LockedHint` that goes back to false on its own changes nothing. A new login begins unlocked. When the approval screen closes (its connection ends) while the
+  session's own lock screen is still there, the session counts as locked again. A session that is older than a minute when haled starts counts as locked as well, because
+  nobody can tell what was before.
+* With two people logged in, the one in front comes first: while that screen is locked there is only `locked` for them. Otherwise the list has what can be answered, and
+  `locked` comes for the other one when nothing else is left.
+* A line has either requests or `locked`, never both. An approval for a locked session is answered with a `result` that is not `ok`.
 * haled starts `hale-approve.service` when somebody wants to see the screen and nobody is subscribed.
 
 ## 4. hale-session, one per logged-in person
@@ -485,7 +475,7 @@ fields need no question.
 * haled runs `apply --dry-run` first, so mistakes come back before anybody is asked. Whatever `hale-design` prints, `notes` and `errors` included, goes to the assistant unchanged in `output`. The sentence of the flow is made from the first part of each name in `changed`: "Renkler, çizgi ve terminal değişti". `undo ID` brings back the state before the change `ID`. `undo` and `reset` answer like `apply`, with an `id` of their own, so that they can be taken back as well.
 * **Widgets** that the assistant writes in QML are a call of their own, because a source is longer than a design:
 * `design_widget_put`: `name` (`^[a-z][a-z0-9-]{0,31}$`), `files`, `place`?. `files` is always the whole source: `{"main.qml": "TEXT", "widget.json": "TEXT", "a.png": {"base64": "…"}, "b.js": {"keep": true}}`, where `keep` leaves a file as
-  it is. At most 16 files without folders, 256 KB of text, 1 MB in all; beside `main.qml` and `widget.json` only `.qml`, `.js`, `.svg`, `.png`. `place` is what `widgets.NAME` takes, at most 16 KB. haled runs `hale-design widget put NAME
+  it is. At most 16 files without folders, 256 KB of text, 1 MB in all; beside `main.qml` and `widget.json` only `.qml`, `.js`, `.svg`, `.png`. `place` is what `widgets.NAME` takes, such as `{"anchor": "top-right", "x": 24, "y": 24}`, at most 16 KB. haled runs `hale-design widget put NAME
   [--dry-run]` with `{"files", "place"}` on stdin (1.5 MB). It answers like `apply` and with `new` and `title`, for the sentence "“Saat” masaüstüne eklendi".
   `design_widget_remove`: `name`. Moving and form only: `design_apply` with `{"widgets": {NAME: {…}}}`. All of these are taken back with `design_undo`.
 * `design_widget_show` (tier `read`): `name`. Texts whole, pictures as `{"bytes": N}`, `state` (null: not started yet) and the last `error` `{"text", "file", "line", "time"}`. Ask about 5 seconds after a put. The text of an error can

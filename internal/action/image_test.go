@@ -433,6 +433,7 @@ func TestKinds(t *testing.T) {
 Looking and reading: run run run
 Installing and removing apps: refuse hold run
 Sound, display, looks, power: hold run run
+Giving permissions to widgets: hold hold hold
 Running commands in a separate place: hold run run
 Making a restore point of your files: hold run run
 Services: refuse hold run
@@ -447,6 +448,7 @@ What cannot be undone or is protected: refuse password password
 Looking and reading: run run run
 Installing and removing apps: refuse refuse refuse
 Sound, display, looks, power: hold run run
+Giving permissions to widgets: hold hold hold
 Running commands in a separate place: hold run run
 Making a restore point of your files: hold run run
 Services: refuse refuse refuse

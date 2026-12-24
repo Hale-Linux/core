@@ -23,7 +23,8 @@ var kinds = []kind{
 	{text.New("Ses, ekran, görünüm, güç", "Sound, display, looks, power"), []string{toolDesktop + ".display_set", toolDesktop + ".audio_route", toolDesktop + ".power_profile",
 		toolDesktop + ".theme_apply", toolDesktop + ".kwin_tile",
 		toolDesktop + ".design_apply", toolDesktop + ".design_undo", toolDesktop + ".design_reset",
-		toolDesktop + ".design_widget_put", toolDesktop + ".design_widget_remove"}},
+		toolDesktop + ".design_widget_put", toolDesktop + ".design_widget_remove", toolDesktop + ".design_widget_revoke"}},
+	{text.New("Masaüstündeki parçalara izin vermek", "Giving permissions to widgets"), []string{toolDesktop + ".design_widget_allow"}},
 	{text.New("Ayrı bir ortamda komut çalıştırmak", "Running commands in a separate place"), []string{toolPackages + ".distrobox_create", toolPackages + ".distrobox_exec", toolNetwork + ".sandbox_run"}},
 	{text.New("Dosyaların için geri dönüş noktası almak", "Making a restore point of your files"), []string{toolSnapshots + ".create"}},
 	{text.New("Hizmetler", "Services"), []string{toolServices + ".start", toolServices + ".stop", toolServices + ".restart", toolServices + ".enable", toolServices + ".disable"}},
@@ -39,7 +40,11 @@ func (d *Def) Verdict(p *policy.Policy, mode policy.Mode, admin bool) policy.Ver
 	if d.ForAdmins(&Plan{}, tier) && !admin {
 		return policy.Refuse
 	}
-	return policy.Decide(mode, tier)
+	verdict := policy.Decide(mode, tier)
+	if d.Asks && verdict == policy.Run {
+		return policy.Hold
+	}
+	return verdict
 }
 
 // ForAdmins reports whether only people who administer the computer may do it.

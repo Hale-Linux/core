@@ -87,8 +87,8 @@ func TestMemoSourceAgrees(t *testing.T) {
 			}
 		}
 		for _, action := range actions {
-			if tool == toolDesktop && action == "design_help" {
-				continue // the assistant answers this one itself
+			if tool == toolDesktop && (action == "design_help" || action == "design_widget_help") {
+				continue // the assistant answers these itself
 			}
 			if d := byName[tool+"."+action]; d == nil || d.Internal {
 				t.Errorf("%s: the assistant offers %q, which is unknown here", tool, action)

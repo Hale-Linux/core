@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Hale-Linux/core/internal/grants"
 	"github.com/Hale-Linux/core/internal/policy"
 )
 
@@ -24,6 +25,8 @@ type World struct {
 	Settle time.Duration
 	// Subvolume reports whether a folder can be kept as a whole.
 	Subvolume func(path string) bool
+	// Grants is what people allowed their widgets.
+	Grants *grants.Keeper
 	// SetMode changes how much the assistant may do alone.
 	SetMode func(policy.Mode) error
 }

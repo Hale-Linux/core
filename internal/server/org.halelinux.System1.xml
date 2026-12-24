@@ -54,11 +54,22 @@
     <method name="SetMood">
       <arg name="mood" type="s" direction="in"/>
     </method>
+    <!-- JSON object: what the caller allowed their widgets, by name. -->
+    <method name="GetWidgetGrants">
+      <arg name="grants" type="s" direction="out"/>
+    </method>
+    <!-- Ends the grants of all widgets of the caller that are not named. Nobody is asked. -->
+    <method name="KeepWidgetGrants">
+      <arg name="names" type="as" direction="in"/>
+    </method>
     <!-- Locks at once, stops what runs and withdraws what waits. -->
     <method name="Lockdown"/>
     <signal name="EventsChanged"/>
     <signal name="PendingChanged">
       <arg name="count" type="u"/>
+    </signal>
+    <signal name="WidgetGrantsChanged">
+      <arg name="uid" type="u"/>
     </signal>
     <signal name="ModeChanged">
       <arg name="mode" type="s"/>
