@@ -55,3 +55,31 @@ func TestAnotherVersionWithoutAPerson(t *testing.T) {
 		t.Error("somebody is asked about it")
 	}
 }
+
+// Somebody takes back an update that runs already. The computer goes back with the
+// next restart, and until then that can be taken back too, as the approval says.
+func TestGoingBackCanBeTakenBack(t *testing.T) {
+	b := newBench(t)
+	b.With(func() { b.Newer = "45.2" })
+	update := b.send(Caller{UID: 0, Actor: api.ActorSystem}, api.Request{Tool: "sys_package_env", Action: "bootc_upgrade"})
+	b.Restart()
+	takeBack := func(id string) api.Event {
+		t.Helper()
+		if a := b.undo(person, id); a.Status != api.StatusPending {
+			t.Fatalf("%+v", a)
+		}
+		p := b.Pending(person)[0]
+		b.approve(p)
+		eventually(t, "it is taken back", func() bool { return b.event(id).State == api.StateUndone })
+		e := b.event(p.ID)
+		if e.State != api.StateDone || p.Undo.Possible != (e.Undo == api.UndoYes) {
+			t.Errorf("the approval says %q, but %+v", p.Undo.Text.EN, e)
+		}
+		return e
+	}
+	back := takeBack(update.SnapshotID)
+	if last := takeBack(back.ID); last.Undo != api.UndoNo {
+		t.Errorf("without an end: %+v", last)
+	}
+	same(t, b.Done(), []string{"upgrade 45.2", "change the order", "change the order"})
+}

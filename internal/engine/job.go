@@ -408,7 +408,7 @@ func (e *Engine) close(j *job, o outcome, onlyWaiting bool) (ended, wasWaiting b
 			if j.approved {
 				rec.Detail = joined(text.New("Onayınla yapıldı.", "Done with your approval."), o.detail)
 			}
-			if rec.Back = o.result.Back; rec.Back != nil && j.undoes == "" {
+			if rec.Back = o.result.Back; rec.Back != nil && (j.undoes == "" || o.result.Open) {
 				rec.Undo = api.UndoYes
 			}
 		case api.StateFailed:

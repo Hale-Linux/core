@@ -109,6 +109,9 @@ type Result struct {
 	Detail text.T       // for the person
 	Title  Titles       // replaces the titles of the plan where not empty
 	Back   *api.Request // takes it back
+	// Open is set when that is offered also where this took something back itself: which
+	// version starts next can be changed until the restart.
+	Open bool
 }
 
 // Problem is an error that knows what to tell the person.

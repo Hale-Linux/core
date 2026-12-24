@@ -46,8 +46,11 @@ type Computer struct {
 	Server chan struct{}
 	Points bool // restore points can be made
 	Lines  chan string
-	next   string // the version that starts next
+	runs   string // the version that runs
+	next   string // the version that was made ready
 	loaded string // the version that was only downloaded
+	before string // the one that ran before, and whether it is chosen again
+	back   bool
 	// Surprise is what the server hands out instead of what it showed, once.
 	Surprise string
 	changes  []string
@@ -55,7 +58,7 @@ type Computer struct {
 
 // New returns a computer with a few services.
 func New() *Computer {
-	c := &Computer{Profile: "balanced", Away: map[uint32]bool{}, Screen: map[uint32]bool{}, Shut: map[uint32]bool{}, Services: map[string]*action.Unit{
+	c := &Computer{Profile: "balanced", runs: "45.1", Away: map[uint32]bool{}, Screen: map[uint32]bool{}, Shut: map[uint32]bool{}, Services: map[string]*action.Unit{
 		"bluetooth.service": {ID: "bluetooth.service", Load: "loaded", Active: "active", File: "enabled"},
 		"cups.service":      {ID: "cups.service", Load: "loaded", Active: "inactive", File: "disabled"},
 		"haled.service":     {ID: "haled.service", Load: "loaded", Active: "active", File: "enabled"},
@@ -147,10 +150,13 @@ func (c *Computer) wait(ctx context.Context, which func() chan struct{}) error {
 	}
 }
 
+// Restart starts the version that was made ready.
+func (c *Computer) Restart() { c.With(func() { c.before, c.runs, c.next = c.runs, c.next, "" }) }
+
 // bootc is as much of the program as an update needs.
 func (c *Computer) bootc(ctx context.Context, p action.Program) (string, error) {
 	c.Mu.Lock()
-	newer, next, loaded, lines := c.Newer, c.next, c.loaded, c.Lines
+	newer, runs, next, loaded, before, back, lines := c.Newer, c.runs, c.next, c.loaded, c.before, c.back, c.Lines
 	c.Mu.Unlock()
 	switch {
 	case newer == "":
@@ -160,10 +166,14 @@ func (c *Computer) bootc(ctx context.Context, p action.Program) (string, error) 
 			if version == "" {
 				return nil
 			}
-			return map[string]any{"image": map[string]any{"image": "ghcr.io/hale-linux/hale:45"}, "version": version, "imageDigest": "sha256:" + version,
-				"timestamp": "2026-12-0" + version[len(version)-1:] + "T10:00:00Z"}
+			last := version[len(version)-1:]
+			return map[string]any{"image": map[string]any{"image": "ghcr.io/hale-linux/hale:45"}, "version": version, "imageDigest": "sha256:" + strings.Repeat(last, 64),
+				"timestamp": "2026-12-0" + last + "T10:00:00Z"}
 		}
-		status := map[string]any{"booted": map[string]any{"image": image("45.1"), "cachedUpdate": image(newer)}}
+		status := map[string]any{"booted": map[string]any{"image": image(runs), "cachedUpdate": image(newer)}, "rollbackQueued": back}
+		if before != "" {
+			status["rollback"] = map[string]any{"image": image(before), "ostree": map[string]any{"checksum": strings.Repeat("0", 64)}}
+		}
 		if next != "" {
 			status["staged"] = map[string]any{"image": image(next)}
 		}
@@ -172,6 +182,10 @@ func (c *Computer) bootc(ctx context.Context, p action.Program) (string, error) 
 		}
 		out, err := json.Marshal(map[string]any{"status": status})
 		return string(out), err
+	case p.Args[1] == "rollback":
+		c.did("change the order")
+		c.With(func() { c.back, c.next = !c.back, "" })
+		return "", nil
 	case slices.Contains(p.Args, "--check"):
 		return "", c.wait(ctx, func() chan struct{} { return c.Server })
 	case slices.Contains(p.Args, "--from-downloaded"):
@@ -217,7 +231,7 @@ func (c *Computer) Run(ctx context.Context, p action.Program) (string, error) {
 		}
 		c.did("make a restore point")
 		return "", os.MkdirAll(folder, 0o700)
-	case "/usr/bin/ss", "/usr/bin/journalctl":
+	case "/usr/bin/ss", "/usr/bin/journalctl", "/usr/libexec/hale/haled":
 		return "", nil
 	case "/usr/bin/systemctl":
 		return "LoadState=not-found\n", nil

@@ -305,7 +305,7 @@ func swapImages(ctx context.Context, w *World, other bool, drops string, detail 
 		return Result{}, failure(err, "Sürüm değiştirilemedi, şimdiki sürüm aynen duruyor.", "The version was not changed. The current one is untouched.")
 	}
 	dislike(w, drops)
-	return Result{Output: now.json(), Detail: detail, Back: undo}, nil
+	return Result{Output: now.json(), Detail: detail, Back: undo, Open: true}, nil
 }
 
 // imageUndoUpgrade drops an update that waits, or goes back when it already runs.
