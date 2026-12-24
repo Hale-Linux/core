@@ -70,6 +70,10 @@ func change(u *Unit, verb string) error {
 		u.Active = "failed"
 		return nil
 	}
+	if len(u.Unmet) > 0 && (verb == "start" || verb == "restart") { // the job is done all the same
+		u.Active, u.Sub, u.Result = "inactive", "dead", "success"
+		return nil
+	}
 	switch verb {
 	case "start", "restart":
 		u.Active, u.Sub = "active", "running"

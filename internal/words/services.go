@@ -71,6 +71,37 @@ func Service(unit string) text.T {
 	return text.Same(text.Clean(base, 40))
 }
 
+// looksFor names what a condition of a unit wants to find.
+var looksFor = map[string]text.T{
+	"ConditionPathIsDirectory=/sys/class/bluetooth": text.Same("Bluetooth"),
+}
+
+func missing(conditions []string) text.T {
+	for _, c := range conditions {
+		if name, ok := looksFor[c]; ok {
+			return name
+		}
+	}
+	return text.T{}
+}
+
+// Skipped says why a unit was left off. conditions are the ones that were not met,
+// as the unit file has them.
+func Skipped(conditions []string) text.T {
+	if name := missing(conditions); !name.Empty() {
+		return text.New("Bu bilgisayarda %s yok, hizmet açılmadı.", "This computer has no %s, so the service was not started.").WithT(name)
+	}
+	return text.New("Hizmet açılmadı, çalışma koşulu bu bilgisayarda sağlanmıyor.", "The service was not started. A condition for it is not met on this computer.")
+}
+
+// WillBeSkipped is for a unit that is to start with the computer and was left off.
+func WillBeSkipped(conditions []string) text.T {
+	if name := missing(conditions); !name.Empty() {
+		return text.New("Bilgisayar her açıldığında denenecek, ama bu bilgisayarda %s yok.", "It will be tried every time the computer starts, but this computer has no %s.").WithT(name)
+	}
+	return text.New("Bilgisayar her açıldığında denenecek, ama çalışma koşulu şu an sağlanmıyor.", "It will be tried every time the computer starts, but a condition for it is not met at the moment.")
+}
+
 // HasName reports whether a unit has a name of its own in the table.
 func HasName(unit string) bool {
 	_, ok := services[baseName(unit)]

@@ -11,6 +11,7 @@ import (
 
 	"github.com/godbus/dbus/v5"
 
+	"github.com/Hale-Linux/core/internal/action"
 	"github.com/Hale-Linux/core/internal/bustest"
 	"github.com/Hale-Linux/core/internal/dbusx"
 )
@@ -65,6 +66,8 @@ func (s *systemd) LoadUnit(name string) (dbus.ObjectPath, *dbus.Error) {
 	switch name {
 	case "bluetooth.service", "dbus-org.bluez.service":
 		return "/org/freedesktop/systemd1/unit/bluetooth", nil
+	case "noradio.service", "secret.service", "untried.service":
+		return dbus.ObjectPath("/org/freedesktop/systemd1/unit/" + strings.TrimSuffix(name, ".service")), nil
 	case "bad.service":
 		return "", dbusx.Error(systemdName+".LoadFailed", "cannot read it")
 	}
@@ -143,7 +146,33 @@ func newSystemd(t *testing.T) (*systemd, *Units) {
 	if err := conn.Export(bluetooth, "/org/freedesktop/systemd1/unit/bluetooth", props); err != nil {
 		t.Fatal(err)
 	}
+	type condition struct {
+		Kind            string
+		Trigger, Negate bool
+		Param           string
+		State           int32
+	}
+	for name, more := range map[string]properties{
+		"noradio": {"ConditionTimestamp": uint64(1766534400000000), "Conditions": []condition{{"ConditionPathIsDirectory", false, false, "/sys/class/bluetooth", -1},
+			{"ConditionPathExists", false, true, "/run/x", -1}, {"ConditionVirtualization", false, false, "no", 1}}},
+		"secret":  {"ConditionTimestamp": uint64(1766534400000000)},
+		"untried": {"ConditionTimestamp": uint64(0), "Conditions": []condition{{"ConditionPathExists", false, false, "/x", 0}}},
+	} {
+		more["Id"], more["LoadState"], more["ActiveState"], more["ConditionResult"] = name+".service", "loaded", "inactive", false
+		if err := conn.Export(more, dbus.ObjectPath("/org/freedesktop/systemd1/unit/"+name), props); err != nil {
+			t.Fatal(err)
+		}
+	}
 	return s, &Units{Conn: bus.Connect()}
+}
+
+func TestReadsWhyAUnitIsOff(t *testing.T) {
+	_, u := newSystemd(t)
+	for name, want := range map[string][]string{"noradio": {"ConditionPathIsDirectory=/sys/class/bluetooth", "ConditionPathExists=!/run/x"}, "secret": {action.SomeCondition}, "untried": nil, "bluetooth": nil} {
+		if got, err := u.Unit(t.Context(), name+".service"); err != nil || !got.Exists() || !slices.Equal(got.Unmet, want) {
+			t.Errorf("%s: %q, %v", name, got.Unmet, err)
+		}
+	}
 }
 
 func TestReadsUnits(t *testing.T) {

@@ -46,6 +46,9 @@ type Unit struct {
 	Rivals    []string
 	// Triggers can start it again on their own.
 	Triggers []string
+	// Unmet are the conditions that kept it off when it was last to be started, as
+	// the unit file has them. systemd does not call that a failure.
+	Unmet    []string
 	Template bool // an instance of a template, such as getty@tty2.service
 }
 

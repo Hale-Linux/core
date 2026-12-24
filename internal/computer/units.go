@@ -48,7 +48,7 @@ func (u *Units) Unit(ctx context.Context, name string) (action.Unit, error) {
 	}
 	unit := action.Unit{ID: str(p["Id"]), Names: strs(p["Names"]), Description: str(p["Description"]), Load: str(p["LoadState"]),
 		Active: str(p["ActiveState"]), Sub: str(p["SubState"]), File: str(p["UnitFileState"]), Since: micros(p["ActiveEnterTimestamp"]),
-		Template: strings.Contains(str(p["Id"]), "@")}
+		Template: strings.Contains(str(p["Id"]), "@"), Unmet: unmet(p)}
 	if unit.Active == "failed" || unit.Active == "inactive" {
 		unit.Since = micros(p["InactiveEnterTimestamp"])
 	}
@@ -77,6 +77,32 @@ func (u *Units) Unit(ctx context.Context, name string) (action.Unit, error) {
 	}
 	unit.Triggers, err = u.active(ctx, unit.ID, p, "TriggeredBy")
 	return unit, err
+}
+
+// unmet names the conditions that kept a unit off when it was last to be started.
+func unmet(p map[string]dbus.Variant) []string {
+	met, known := p["ConditionResult"].Value().(bool)
+	if tried, _ := p["ConditionTimestamp"].Value().(uint64); !known || met || tried == 0 {
+		return nil
+	}
+	var all []struct {
+		Kind            string
+		Trigger, Negate bool
+		Param           string
+		State           int32 // below 0: not met
+	}
+	var names []string
+	if v, ok := p["Conditions"]; ok && v.Store(&all) == nil {
+		for _, c := range all {
+			if c.State < 0 {
+				names = append(names, c.Kind+"="+map[bool]string{true: "!"}[c.Negate]+c.Param)
+			}
+		}
+	}
+	if len(names) == 0 {
+		return []string{action.SomeCondition}
+	}
+	return names
 }
 
 // active names the units in some properties of a unit that run at the moment.

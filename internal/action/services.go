@@ -99,6 +99,9 @@ func describe(u Unit, own bool) string {
 		fmt.Fprintf(&b, " since %s", u.Since.Format("2006-01-02 15:04"))
 	}
 	fmt.Fprintf(&b, "\nat startup: %s\nlast result: %s\n", orDash(u.File), orDash(u.Result))
+	if len(u.Unmet) > 0 && !u.Running() {
+		fmt.Fprintf(&b, "was not started because this is not met: %s\n", strings.Join(u.Unmet, ", "))
+	}
 	if u.Load != "loaded" {
 		fmt.Fprintf(&b, "configuration: %s\n", u.Load)
 	}
@@ -317,8 +320,14 @@ func changeService(ctx context.Context, w *World, c Call, before Unit, own bool,
 	if err == nil {
 		err = lookErr
 	}
-	if err == nil && !reached(verb, after) {
-		err = fmt.Errorf("%s is %s (%s), at startup: %s", after.ID, after.Active, after.Sub, after.File)
+	var said text.T
+	if err == nil {
+		var ok bool
+		if said, ok = came(verb, after); !ok && !said.Empty() {
+			return Result{}, &Problem{Text: said, Output: describe(after, own)} // it is known why
+		} else if !ok {
+			err = fmt.Errorf("%s is %s (%s), last result %s, at startup: %s", after.ID, after.Active, after.Sub, orDash(after.Result), orDash(after.File))
+		}
 	}
 	if err != nil {
 		output := err.Error()
@@ -327,24 +336,45 @@ func changeService(ctx context.Context, w *World, c Call, before Unit, own bool,
 		}
 		return Result{}, problem("Hizmet istenen duruma gelmedi.", "The service did not get there.", output)
 	}
-	res := Result{Output: describe(after, own), Detail: serviceDone[verb]}
+	res := Result{Output: describe(after, own), Detail: said}
 	if other := opposite[verb]; other != "" {
 		res.Back = back(toolServices, other, map[string]string{"unit": before.ID})
 	}
 	return res, nil
 }
 
-func reached(verb string, u Unit) bool {
+// SomeCondition stands for a condition nobody can name.
+const SomeCondition = "a condition of the unit"
+
+// came says what a job really came to, and whether that is what was wanted; it says
+// nothing when only the logs can tell why not. That the job itself went well means
+// little: systemd is done, too, when it left a unit off for want of a condition.
+func came(verb string, u Unit) (said text.T, ok bool) {
 	switch verb {
 	case "start", "restart":
-		// Some services do their work and leave.
-		return u.Running() || (u.Active == "inactive" && u.Result == "success")
+		switch {
+		case u.Active == "active" && u.Sub == "exited", u.Active == "inactive" && u.Result == "success" && len(u.Unmet) == 0:
+			return text.New("İşini yapıp bitirdi.", "It did its work and ended."), true
+		case u.Active == "active" || u.Active == "reloading":
+			return serviceDone[verb], true
+		case u.Active == "inactive" && len(u.Unmet) > 0:
+			return words.Skipped(u.Unmet), false
+		}
+		return text.T{}, false // also when it falls over and is started again and again
 	case "stop":
-		return u.Active == "inactive" || u.Active == "failed" || u.Active == "deactivating"
+		ok = u.Active == "inactive" || u.Active == "failed" || u.Active == "deactivating"
 	case "enable":
-		return u.Starts() || u.File == "indirect"
+		ok = u.Starts() || u.File == "indirect"
+		if ok && !u.Running() && len(u.Unmet) > 0 {
+			return words.WillBeSkipped(u.Unmet), true
+		}
+	default:
+		ok = !u.Starts()
 	}
-	return !u.Starts()
+	if !ok {
+		return text.T{}, false
+	}
+	return serviceDone[verb], true
 }
 
 // pause waits, unless the action is stopped in the meantime.
@@ -412,6 +442,9 @@ func parseUnit(out string) Unit {
 		return all
 	}
 	u.Followers, u.Rivals = names("RequiredBy", "BoundBy", "ConsistsOf"), names("Conflicts", "ConflictedBy")
+	if v["ConditionResult"] == "no" && strings.TrimPrefix(v["ConditionTimestamp"], "@") > "0" {
+		u.Unmet = []string{SomeCondition}
+	}
 	if sec, err := strconv.ParseInt(strings.TrimPrefix(v["ActiveEnterTimestamp"], "@"), 10, 64); err == nil && sec > 0 {
 		u.Since = time.Unix(sec, 0)
 	}
