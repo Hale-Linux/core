@@ -39,7 +39,7 @@ func TestMessages(t *testing.T) {
 	defer cancel()
 	c := New(bus.Connect(), "Memo", "com.memo.memo_flutter")
 	keys := make(chan string, 9)
-	id, err := c.Show(ctx, Message{Title: "Bitti\n", Text: "<b>7</b> & 8", Actions: []Action{{Default, "Göster"}, {"no", "Kapat"}}, Stay: true}, func(key string) { keys <- key })
+	id, err := c.Show(ctx, Message{Title: "Bitti\n", Text: "<b>7</b> & 8", Actions: []Action{{Default, "Göster"}, {"no", "Kapat"}}, Stay: true}, func(key, token string) { keys <- key + token })
 	if err != nil || id != 1 {
 		t.Fatal(id, err)
 	}
@@ -67,12 +67,14 @@ func TestMessages(t *testing.T) {
 		}
 	}
 	say("ActionInvoked", uint32(77), Default) // of another program
+	say("ActivationToken", uint32(77), "-of-another")
+	say("ActivationToken", id, "-token")
 	say("ActionInvoked", id, "no")
-	hears("no")
+	hears("no-token")
 	say("ActionInvoked", id, Default) // only the first choice counts
 	hears("")
 
-	id, err = c.Show(ctx, Message{Title: "A", Actions: []Action{{Default, "Göster"}}}, func(key string) { keys <- key })
+	id, err = c.Show(ctx, Message{Title: "A", Actions: []Action{{Default, "Göster"}}}, func(key, token string) { keys <- key + token })
 	if err != nil {
 		t.Fatal(err)
 	}

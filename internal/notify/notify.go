@@ -43,18 +43,20 @@ type Client struct {
 
 	mu      sync.Mutex
 	hears   bool
-	waiting map[uint32]func(action string)
+	waiting map[uint32]func(action, token string)
+	tokens  map[uint32]string
 }
 
 // New returns a client. app is the name on the messages, entry the program (its
 // desktop file without the ending) that lends them its icon and settings.
 func New(conn *dbus.Conn, app, entry string) *Client {
-	return &Client{conn: conn, app: app, entry: entry, waiting: map[uint32]func(string){}}
+	return &Client{conn: conn, app: app, entry: entry, waiting: map[uint32]func(action, token string){}, tokens: map[uint32]string{}}
 }
 
 // Show puts a message on the desktop. chosen is called with the key of the action
-// a person chooses, at most once.
-func (c *Client) Show(ctx context.Context, m Message, chosen func(action string)) (uint32, error) {
+// a person chooses, at most once, and a token with which a window may come to the
+// front, if the desktop gives one.
+func (c *Client) Show(ctx context.Context, m Message, chosen func(action, token string)) (uint32, error) {
 	// The lock is held until the id is known: the choice may come very soon.
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -118,6 +120,14 @@ func (c *Client) listen(ctx context.Context) error {
 				continue
 			}
 			switch s.Name {
+			case name + ".ActivationToken": // comes just before the choice
+				if token, ok := s.Body[1].(string); ok {
+					c.mu.Lock()
+					if _, ours := c.waiting[id]; ours {
+						c.tokens[id] = token
+					}
+					c.mu.Unlock()
+				}
 			case name + ".ActionInvoked":
 				if key, ok := s.Body[1].(string); ok {
 					c.chosen(id, key)
@@ -125,6 +135,7 @@ func (c *Client) listen(ctx context.Context) error {
 			case name + ".NotificationClosed":
 				c.mu.Lock()
 				delete(c.waiting, id)
+				delete(c.tokens, id)
 				c.mu.Unlock()
 			}
 		}
@@ -134,10 +145,11 @@ func (c *Client) listen(ctx context.Context) error {
 
 func (c *Client) chosen(id uint32, key string) {
 	c.mu.Lock()
-	do := c.waiting[id]
+	do, token := c.waiting[id], c.tokens[id]
 	delete(c.waiting, id)
+	delete(c.tokens, id)
 	c.mu.Unlock()
 	if do != nil {
-		go do(key)
+		go do(key, token)
 	}
 }

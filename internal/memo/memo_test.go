@@ -48,7 +48,7 @@ func (d *diary) Text(s string)    { d.add("text %s", s) }
 func (d *diary) Thought(s string) { d.add("thought %s", s) }
 func (d *diary) Aside()           { d.add("aside") }
 func (d *diary) Step(s Step) {
-	d.add("step %s %s %s/%s ask=%s found=%s", s.ID, s.State, s.Tool, s.Action, s.Ask, s.Found)
+	d.add("step %s %s %s/%s %s ask=%s found=%s", s.ID, s.State, s.Tool, s.Action, s.Args, s.Ask, s.Found)
 }
 
 func say(text string) string { return line(map[string]any{"content": text}) }
@@ -57,6 +57,11 @@ func act(e map[string]any) string {
 	raw, _ := json.Marshal(e)
 	return line(map[string]any{"content": string(raw), "finish_reason": "agent_event"})
 }
+
+func delta(text string) string {
+	return act(map[string]any{"type": "narration_delta", "content": text})
+}
+func final(text string) string { return act(map[string]any{"type": "final_response", "content": text}) }
 
 func line(v any) string {
 	raw, _ := json.Marshal(v)
@@ -67,7 +72,10 @@ func step(id, state, found string) map[string]any {
 	return map[string]any{"id": id, "state": state, "found": found}
 }
 
-const args = `{"action":"logs","args":{"unit":"iwd"}}`
+var (
+	args = map[string]any{"action": "logs", "unit": "iwd"}
+	list = map[string]any{"command": "ls"}
+)
 
 func server(t *testing.T, path, body string) *Client {
 	t.Helper()
@@ -97,20 +105,26 @@ func TestSend(t *testing.T) {
 			act(map[string]any{"type": "tool_result", "tool": "sys_systemd_manage", "args": args, "result": "x", "step": step("s1", "done", "")}) +
 			act(map[string]any{"type": "narration_delta", "content": "Yedi kez kopmuş."}) +
 			act(map[string]any{"type": "narration", "content": "Yedi kez kopmuş.", "step": step("s1", "done", "Yedi kez kopmuş.")}) +
-			act(map[string]any{"type": "permission_request", "request_id": "r9", "tool": "run_command", "args": `{"command":"ls"}`, "step": step("s2", "waiting", "")}) +
+			act(map[string]any{"type": "permission_request", "request_id": "r9", "tool": "run_command", "args": list, "step": step("s2", "waiting", "")}) +
 			act(map[string]any{"type": "permission_denied", "tool": "run_command", "step": step("s2", "refused", "")}) +
 			act(map[string]any{"type": "narration_delta", "content": "Kart "}) + act(map[string]any{"type": "narration_delta", "content": "uyuyor."}) +
 			say("Kart uyuyor.") + act(map[string]any{"type": "final_response", "content": "Kart uyuyor."}) + done,
-			"Kart uyuyor.", []string{"thought hm", "text Önce ", "text bakayım.", "aside", "step s1 working sys_systemd_manage/logs ask= found=", "step s1 done sys_systemd_manage/logs ask= found=",
-				"text Yedi kez kopmuş.", "aside", "step s1 done sys_systemd_manage/logs ask= found=Yedi kez kopmuş.", "step s2 waiting run_command/ ask=r9 found=", "step s2 refused run_command/ ask= found=",
+			"Kart uyuyor.", []string{"thought hm", "text Önce ", "text bakayım.", "aside", `step s1 working sys_systemd_manage/logs {"action":"logs","unit":"iwd"} ask= found=`, `step s1 done sys_systemd_manage/logs {"action":"logs","unit":"iwd"} ask= found=`,
+				"text Yedi kez kopmuş.", "aside", `step s1 done sys_systemd_manage/logs {"action":"logs","unit":"iwd"} ask= found=Yedi kez kopmuş.`, `step s2 waiting run_command/ {"command":"ls"} ask=r9 found=`, `step s2 refused run_command/ {"command":"ls"} ask= found=`,
 				"text Kart ", "text uyuyor."}, ""},
-		"work, not live": {act(map[string]any{"type": "tool_executing", "tool": "web_search", "args": `{}`, "step": step("a", "working", "")}) +
-			say("Bitti.") + act(map[string]any{"type": "final_response", "content": "Bitti."}) + done, "Bitti.", []string{"step a working web_search/ ask= found=", "text Bitti."}, ""},
-		"the end is longer": {act(map[string]any{"type": "narration_delta", "content": "Bir"}) + say("Bir, iki.") + done, "Bir, iki.", []string{"text Bir", "text , iki."}, ""},
-		"the end differs":   {act(map[string]any{"type": "narration_delta", "content": "<tool>Bir"}) + say("Bir.") + done, "Bir.", []string{"text <tool>Bir", "aside", "text Bir."}, ""},
-		"an error":          {say("A") + line(map[string]any{"error": "⚠️ status 401: bad key", "done": true}), "", []string{"text A"}, "⚠️ status 401: bad key"},
-		"it stops":          {say("A"), "", []string{"text A"}, "unexpected EOF"},
-		"noise":             {"data: nonsense\n\nevent: x\ndata: 7\n\n" + act(map[string]any{"type": "tool_executing", "tool": "load_tools"}) + done, "", nil, ""},
+		"work, not live": {act(map[string]any{"type": "tool_executing", "tool": "web_search", "args": map[string]any{}, "step": step("a", "working", "")}) +
+			say("Bitti.") + act(map[string]any{"type": "final_response", "content": "Bitti."}) + done, "Bitti.", []string{"step a working web_search/ {} ask= found=", "text Bitti."}, ""},
+		"the event first":           {delta("Mer") + delta("haba.") + final("Merhaba.") + say("Merhaba.") + done, "Merhaba.", []string{"text Mer", "text haba."}, ""},
+		"the text first":            {delta("Mer") + delta("haba. ") + say("Merhaba.") + final("Merhaba.") + done, "Merhaba. ", []string{"text Mer", "text haba. "}, ""},
+		"not live, the event first": {final("Merhaba.") + say("Merhaba.") + done, "Merhaba.", []string{"text Merhaba."}, ""},
+		"repeated in pieces":        {delta("Merhaba.") + final("Merhaba.") + say("Mer") + say("haba.") + done, "Merhaba.", []string{"text Merhaba."}, ""},
+		"with something added":      {delta("Merhaba.") + final("Merhaba.") + say("Merhaba. Kaynak: x") + done, "Merhaba. Kaynak: x", []string{"text Merhaba.", "text  Kaynak: x"}, ""},
+		"the same word twice":       {say("ha") + say("ha") + final("haha") + done, "haha", []string{"text ha", "text ha"}, ""},
+		"the end is longer":         {act(map[string]any{"type": "narration_delta", "content": "Bir"}) + say("Bir, iki.") + done, "Bir, iki.", []string{"text Bir", "text , iki."}, ""},
+		"the end differs":           {act(map[string]any{"type": "narration_delta", "content": "<tool>Bir"}) + say("Bir.") + done, "Bir.", []string{"text <tool>Bir", "aside", "text Bir."}, ""},
+		"an error":                  {say("A") + line(map[string]any{"error": "⚠️ status 401: bad key", "done": true}), "", []string{"text A"}, "⚠️ status 401: bad key"},
+		"it stops":                  {say("A"), "", []string{"text A"}, "unexpected EOF"},
+		"noise":                     {"data: nonsense\n\nevent: x\ndata: 7\n\n" + act(map[string]any{"type": "tool_executing", "tool": "load_tools"}) + done, "", nil, ""},
 	} {
 		d := &diary{}
 		answer, err := server(t, "/api/send/stream", c.stream).Send(t.Context(), "c1", "soru", d)
@@ -123,16 +137,18 @@ func TestSend(t *testing.T) {
 	}
 }
 
-// Ending the request closes the connection: that is how the assistant hears that
-// it should stop.
+// The assistant goes on when nobody listens, so it has to be told to stop.
 func TestSendStops(t *testing.T) {
-	gone := make(chan struct{})
+	gone := make(chan string, 1)
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = io.Copy(io.Discard, r.Body) // only then does the server watch the connection
+		said, _ := io.ReadAll(r.Body)
+		if r.URL.Path == "/api/chats/stop" {
+			gone <- string(said)
+			return
+		}
 		_, _ = io.WriteString(w, say("A"))
 		w.(http.Flusher).Flush()
 		<-r.Context().Done()
-		close(gone)
 	}))
 	defer s.Close()
 	why := errors.New("the person said stop")
@@ -142,8 +158,11 @@ func TestSendStops(t *testing.T) {
 		t.Errorf("got %v", err)
 	}
 	select {
-	case <-gone:
-	case <-time.After(5 * time.Second):
+	case said := <-gone:
+		if said != `{"chat_id":"c"}` {
+			t.Errorf("it was told to stop %s", said)
+		}
+	default:
 		t.Error("Memo goes on")
 	}
 }

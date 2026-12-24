@@ -87,13 +87,15 @@ func TestMessages(t *testing.T) {
 	r.soon("the end", func() bool { return r.desk.ended(id) })
 	has("the end", "eski kurulumları sil | Sildim. Klasör boş. | Memo’da aç")
 	r.board.choose(notify.Default)
-	r.soon("the window opens with this chat", func() bool { return r.windows == 1 && slices.Equal(r.memo.Shown, []string{"chat1"}) })
+	if !slices.Equal(r.windows, []string{"chat1 token"}) {
+		t.Errorf("the window opened with %q", r.windows)
+	}
 	r.board.messages = map[uint32]notify.Message{}
 
 	// A long command cannot be allowed on a message that may not show all of it.
 	args = `{"command":"echo ` + strings.Repeat("a ", 200) + `; rm -r ~"}`
 	id = r.ask("eski kurulumları sil")
-	has("a long question", "Memo bir komut çalıştırmak istiyor | Uzun bir komut, tamamını görmek için komut alanını aç. | İzin verme")
+	has("a long question", "Memo bir komut çalıştırmak istiyor | Buraya sığmıyor, tamamı Memo’nun penceresinde. | Memo’da aç, İzin verme")
 	r.board.choose("no")
 	r.soon("the end", func() bool { return r.desk.ended(id) })
 	has("the failure", "Olmadı: eski kurulumları sil | "+saidError.TR+" | Yeniden dene")

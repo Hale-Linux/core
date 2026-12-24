@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -62,11 +63,11 @@ type chunk struct {
 }
 
 type event struct {
-	Type    string `json:"type"`
-	Request string `json:"request_id"`
-	Tool    string `json:"tool"`
-	Args    string `json:"args"`
-	Content string `json:"content"`
+	Type    string          `json:"type"`
+	Request string          `json:"request_id"`
+	Tool    string          `json:"tool"`
+	Args    json.RawMessage `json:"args"` // an object; action and arguments of the system tools side by side
+	Content string          `json:"content"`
 	Step    *struct {
 		ID    string `json:"id"`
 		State string `json:"state"`
@@ -94,15 +95,23 @@ func (c *Client) Send(ctx context.Context, chat, message string, l Listener) (st
 	}
 	if ctx.Err() != nil {
 		err = context.Cause(ctx)
+		late, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+		defer cancel()
+		if stopErr := c.Stop(late, chat); stopErr != nil {
+			err = fmt.Errorf("%w (and it may go on: %w)", err, stopErr)
+		}
 	}
 	return "", err
 }
 
-// reading is one answer on its way.
+// reading is one answer on its way. The assistant sends the answer up to three
+// times: in pieces while the model is writing, and then the whole of it twice, as
+// text and as an event, in either order.
 type reading struct {
 	l     Listener
 	said  string // what counts as the answer so far
-	live  bool   // said came piece by piece, while the model was writing
+	whole bool   // text repeats what was said, it is not the next piece
+	again string // the repetition so far
 	steps map[string]Step
 }
 
@@ -120,12 +129,10 @@ func (r *reading) hear(raw []byte) error {
 		if c.Thinking != "" {
 			r.l.Thought(c.Thinking)
 		}
-		switch {
-		case c.Content == "":
-		case r.live: // the whole of what was heard piece by piece
-			r.whole(c.Content)
-		default:
+		if !r.whole {
 			r.piece(c.Content)
+		} else if r.again += c.Content; !strings.HasPrefix(r.said, r.again) {
+			r.is(r.again)
 		}
 	}
 	if c.Done {
@@ -141,12 +148,10 @@ func (r *reading) piece(s string) {
 	}
 }
 
-// whole puts the complete answer in the place of its pieces. Usually they say
-// the same and nothing has to be repeated.
-func (r *reading) whole(s string) {
-	r.live = false
+// is puts the complete answer in the place of its pieces. Usually they say the
+// same and nothing has to be repeated.
+func (r *reading) is(s string) {
 	if strings.TrimSpace(s) == strings.TrimSpace(r.said) {
-		r.said = s
 		return
 	}
 	if rest, ok := strings.CutPrefix(s, r.said); ok {
@@ -171,14 +176,15 @@ func (r *reading) event(raw string) {
 	}
 	switch e.Type {
 	case "narration_delta": // only the end of the step tells whether this is the answer
-		r.live = true
+		r.whole, r.again = true, ""
 		r.piece(e.Content)
 	case "narration":
 		r.aside()
-		r.live = false
+		r.whole, r.again = false, ""
 	case "final_response":
 		if e.Content != "" {
-			r.whole(e.Content)
+			r.whole = true
+			r.is(e.Content)
 		}
 	}
 	if e.Step == nil || e.Step.ID == "" {
@@ -192,12 +198,12 @@ func (r *reading) event(raw string) {
 	if e.Tool != "" {
 		s.Tool = e.Tool
 	}
-	if e.Args != "" {
-		s.Args = e.Args
+	if len(e.Args) > 0 {
+		s.Args = string(e.Args)
 		var args struct {
 			Action string `json:"action"`
 		}
-		if json.Unmarshal([]byte(e.Args), &args) == nil {
+		if json.Unmarshal(e.Args, &args) == nil {
 			s.Action = args.Action
 		}
 	}

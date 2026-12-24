@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -103,8 +104,19 @@ func TestWhatTheRingShows(t *testing.T) {
 		r.ring(Off, "Memo’nun ayarı yapılmadı")
 	})
 	t.Run("set up halfway", func(t *testing.T) {
-		r := setUp(t, func(r *rig) { r.status = func() (bool, error) { return false, nil } })
+		var asked atomic.Int32
+		r := setUp(t, func(r *rig) { r.status = func() (bool, error) { asked.Add(1); return false, nil } })
 		r.ring(Off, "Memo’nun ayarı yapılmadı")
+		// The next session knows it from the start, without asking again.
+		if configured, sure := r.Place.known(); configured || !sure {
+			t.Errorf("remembered: %v, %v", configured, sure)
+		}
+		r.write(r.settings, "xx")
+		r.soon("it is asked about the new settings", func() bool { return asked.Load() == 2 })
+		r.write(r.Place.Verdict, "nonsense")
+		if configured, sure := r.Place.known(); !configured || sure {
+			t.Errorf("from nonsense: %v, %v", configured, sure)
+		}
 	})
 	t.Run("the closer look fails", func(t *testing.T) {
 		tried := make(chan struct{}, 1)
@@ -150,14 +162,13 @@ func TestFailures(t *testing.T) {
 		"a sentence of Memo": {func(turn *memotest.Turn) {
 			turn.End("⚠️ Sağlayıcı kimliğini doğrulayamadı: API anahtarı geçersiz, silinmiş ya da süresi dolmuş olabilir. Ayarlar › API Sağlayıcıları'ndan anahtarı kontrol et. (HTTP 401)")
 		}, "Sağlayıcı kimliğini doğrulayamadı: API anahtarı geçersiz, silinmiş ya da süresi dolmuş olabilir. Ayarlar › API Sağlayıcıları'ndan anahtarı kontrol et."},
-		"it falls over": {func(turn *memotest.Turn) { turn.Say("Bir "); panic("over") }, saidBroken.TR},
+		"it falls over": {func(turn *memotest.Turn) { turn.Say("Bir ") }, saidBroken.TR},
 	} {
 		r := setUp(t)
 		r.memo.Play = func(turn *memotest.Turn) {
 			if name == "it falls over" {
 				turn.Say("Bir ")
-				go r.memo.Sleep(true)
-				<-turn.Gone()
+				r.memo.Fall()
 				return
 			}
 			c.play(turn)

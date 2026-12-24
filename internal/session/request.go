@@ -35,10 +35,10 @@ type request struct {
 
 // question is something the assistant itself wants to know.
 type question struct {
-	id, step string
-	title    text.T
-	about    string
-	asked    time.Time
+	id, step     string
+	title, about text.T
+	clear        bool // everything is there that a person has to know
+	asked        time.Time
 }
 
 func (r *request) running() bool { return r != nil && r.state == Working }
@@ -56,8 +56,8 @@ func (r *request) step(s memo.Step, now time.Time, lang string) (name string, se
 	hadQuestion := r.question != nil && r.question.step == s.ID
 	switch {
 	case s.Ask != "":
-		title, about := words.Question(s.Tool, s.Action, s.Args)
-		r.question = &question{id: s.Ask, step: s.ID, title: title, about: about, asked: now}
+		title, about, clear := words.Question(s.Tool, s.Action, s.Args)
+		r.question = &question{id: s.Ask, step: s.ID, title: title, about: about, clear: clear, asked: now}
 	case hadQuestion:
 		r.question = nil
 	}
@@ -105,7 +105,7 @@ func (r *request) current(lang string, waiting []api.Pending) api.Current {
 	case !r.running():
 	case r.question != nil:
 		c.State = Waiting
-		c.Pending = &api.Waiting{ID: r.question.id, Title: r.question.title.In(lang), Text: r.question.about, Where: api.WhereHere}
+		c.Pending = &api.Waiting{ID: r.question.id, Title: r.question.title.In(lang), Text: r.question.about.In(lang), Where: api.WhereHere}
 	case len(waiting) > 0:
 		p := waiting[0]
 		c.State = Waiting

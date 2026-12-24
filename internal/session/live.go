@@ -32,7 +32,7 @@ type System interface {
 
 // Notices shows messages on the desktop.
 type Notices interface {
-	Show(ctx context.Context, m notify.Message, chosen func(action string)) (uint32, error)
+	Show(ctx context.Context, m notify.Message, chosen func(action, token string)) (uint32, error)
 	Close(ctx context.Context, id uint32) error
 }
 
@@ -77,8 +77,10 @@ type Live struct {
 	view  chan struct{} // something changed that the ring shows
 	flow  chan struct{} // the flow changed
 	asked chan struct{} // look what waits for approval
+	work  sync.WaitGroup
 
 	mu         sync.Mutex
+	over       bool // nothing new begins
 	configured bool
 	activity   memo.Activity
 	pending    []api.Pending // of this person at haled, newest first
@@ -94,7 +96,7 @@ type Live struct {
 func NewLive(ctx context.Context, p Parts) *Live {
 	l := &Live{Parts: p, ctx: ctx, view: make(chan struct{}, 1), flow: make(chan struct{}, 1), asked: make(chan struct{}, 1), notices: map[string]uint32{}}
 	l.link = newLink(p.Place, p.Log, l.heard, func() { poke(l.view) })
-	l.configured = there(p.Place.Settings[0])
+	l.configured, _ = p.Place.known()
 	l.mood, l.choice = p.Looks.Mood()
 	return l
 }
@@ -111,6 +113,10 @@ func (l *Live) Run() {
 		all.Go(part)
 	}
 	all.Wait()
+	l.mu.Lock()
+	l.over = true
+	l.mu.Unlock()
+	l.work.Wait() // the assistant hears that nobody waits for it any more
 }
 
 // announce passes on that something changed: in order, and once for several
@@ -246,7 +252,7 @@ func (l *Live) Ask(ask string) (string, error) {
 		l.mu.Unlock()
 		return "", ErrBusy
 	}
-	if !l.configured || !there(l.Place.Setup) {
+	if !l.configured || !there(l.Place.Setup) || l.over {
 		l.mu.Unlock()
 		return "", ErrNotReady
 	}
@@ -257,13 +263,13 @@ func (l *Live) Ask(ask string) (string, error) {
 		r.chat = old.chat
 	}
 	l.req = r
+	l.work.Go(func() { l.do(ctx, r) })
 	l.mu.Unlock()
 	poke(l.view)
-	go l.work(ctx, r)
 	return r.id, nil
 }
 
-func (l *Live) work(ctx context.Context, r *request) {
+func (l *Live) do(ctx context.Context, r *request) {
 	l.keep(r)
 	answer, err := l.carry(ctx, r)
 	if ctx.Err() != nil {
@@ -408,7 +414,10 @@ func (l *Live) Current() api.Current {
 }
 
 // OpenAssistant implements Source.
-func (l *Live) OpenAssistant() error {
+func (l *Live) OpenAssistant() error { return l.openWindow("") }
+
+// openWindow shows the last request in the window of the assistant.
+func (l *Live) openWindow(token string) error {
 	l.mu.Lock()
 	chat := ""
 	if l.req != nil {
@@ -420,12 +429,7 @@ func (l *Live) OpenAssistant() error {
 	}
 	ctx, cancel := context.WithTimeout(l.ctx, busLimit)
 	defer cancel()
-	if c := l.link.now(); c != nil && chat != "" {
-		if err := c.Show(ctx, chat); err != nil {
-			l.Log.Warn("the window will not show the last request", "error", err)
-		}
-	}
-	return l.Place.Window(ctx)
+	return l.Place.Window(ctx, chat, token)
 }
 
 // SetMood implements Source.

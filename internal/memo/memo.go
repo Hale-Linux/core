@@ -152,9 +152,9 @@ func (c *Client) NewChat(ctx context.Context) (string, error) {
 	return chat.ID, nil
 }
 
-// Show makes the window show a chat.
-func (c *Client) Show(ctx context.Context, chat string) error {
-	return c.call(ctx, "/api/chats/switch", map[string]string{"id": chat}, nil)
+// Stop ends the work in a chat. Not listening any longer does not end it.
+func (c *Client) Stop(ctx context.Context, chat string) error {
+	return c.call(ctx, "/api/chats/stop", map[string]string{"chat_id": chat}, nil)
 }
 
 // Permit answers a question that the assistant asks itself.

@@ -32,10 +32,12 @@ type rig struct {
 	home     string
 	wake     error // what waking the assistant ends with
 	woken    int
-	windows  int
+	windows  []string // chat and token of each time the window was opened
 	status   func() (bool, error)
 	settings string
 	out      Listener // instead of desk
+	system   System   // instead of haled
+	place    *Place   // instead of memo
 }
 
 const deniz = 1000
@@ -45,7 +47,7 @@ const deniz = 1000
 func setUp(t *testing.T, before ...func(*rig)) *rig {
 	t.Helper()
 	dir := t.TempDir()
-	r := &rig{t: t, home: dir, haled: &haled{}, desk: &desk{}, board: &board{messages: map[uint32]notify.Message{}, chosen: map[uint32]func(string){}},
+	r := &rig{t: t, home: dir, haled: &haled{}, desk: &desk{}, board: &board{messages: map[uint32]notify.Message{}, chosen: map[uint32]func(string, string){}},
 		memo: memotest.NewMemo(t, filepath.Join(dir, "run", "memo", "address")), settings: filepath.Join(dir, ".memo", "config", "config.yaml"),
 		status: func() (bool, error) { return true, nil }}
 	r.write(r.settings, "x")
@@ -63,8 +65,14 @@ func setUp(t *testing.T, before ...func(*rig)) *rig {
 	if r.out == nil {
 		r.out = r.desk
 	}
+	if r.system == nil {
+		r.system = r.haled
+	}
+	if r.place == nil {
+		r.place = r.pretend()
+	}
 	r.Live = NewLive(ctx, Parts{
-		Lang: "tr", UID: deniz, Log: slog.New(slog.NewTextHandler(&locked{b: &out}, nil)), Now: time.Now, Out: r.out, System: r.haled, Notices: r.board, Diary: diary,
+		Lang: "tr", UID: deniz, Log: slog.New(slog.NewTextHandler(&locked{b: &out}, nil)), Now: time.Now, Out: r.out, System: r.system, Notices: r.board, Diary: diary,
 		Pace: Pace{FailureShows: 400 * time.Millisecond, NotSeen: 60 * time.Millisecond, SameTopic: time.Minute, Aftermath: 20 * time.Millisecond, Settled: 10 * time.Millisecond, AfterLogin: time.Millisecond},
 		Looks: &Looks{Files: []string{filepath.Join(dir, "kdeglobals")}, Names: names, Now: time.Now, Run: func(_ context.Context, name string, args ...string) error {
 			if name == "plasma-apply-lookandfeel" {
@@ -72,17 +80,7 @@ func setUp(t *testing.T, before ...func(*rig)) *rig {
 			}
 			return nil
 		}},
-		Place: Place{Address: filepath.Join(dir, "run", "memo", "address"), Setup: filepath.Join(dir, "setup"), Settings: []string{r.settings},
-			Status: func(context.Context) (bool, error) { return r.status() },
-			Wake: func(context.Context) error {
-				r.woken++
-				time.Sleep(20 * time.Millisecond)
-				if r.wake == nil {
-					r.memo.Wake()
-				}
-				return r.wake
-			},
-			Window: func(context.Context) error { r.windows++; return nil }},
+		Place: *r.place,
 	})
 	ended := make(chan struct{})
 	go func() { r.Run(); close(ended) }()
@@ -100,6 +98,24 @@ func setUp(t *testing.T, before ...func(*rig)) *rig {
 		}
 	})
 	return r
+}
+
+// pretend is the place of an assistant that is installed, set up, and asleep.
+func (r *rig) pretend() *Place {
+	return &Place{Address: filepath.Join(r.home, "run", "memo", "address"), Setup: filepath.Join(r.home, "setup"), Settings: []string{r.settings}, Verdict: filepath.Join(r.home, "state", "memo-status.json"),
+		Status: func(context.Context) (bool, error) { return r.status() },
+		Wake: func(context.Context) error {
+			r.woken++
+			time.Sleep(20 * time.Millisecond)
+			if r.wake == nil {
+				r.memo.Wake()
+			}
+			return r.wake
+		},
+		Window: func(_ context.Context, chat, token string) error {
+			r.windows = append(r.windows, chat+" "+token)
+			return nil
+		}}
 }
 
 type locked struct {
@@ -279,10 +295,10 @@ type board struct {
 	mu       sync.Mutex
 	next     uint32
 	messages map[uint32]notify.Message
-	chosen   map[uint32]func(string)
+	chosen   map[uint32]func(action, token string)
 }
 
-func (b *board) Show(_ context.Context, m notify.Message, chosen func(string)) (uint32, error) {
+func (b *board) Show(_ context.Context, m notify.Message, chosen func(action, token string)) (uint32, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.next++
@@ -318,5 +334,5 @@ func (b *board) choose(action string) {
 	b.mu.Lock()
 	do := b.chosen[b.next]
 	b.mu.Unlock()
-	do(action)
+	do(action, "token")
 }

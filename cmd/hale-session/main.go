@@ -130,8 +130,9 @@ func here(bus, system *dbus.Conn, lang string, log *slog.Logger) (p session.Part
 	if !filepath.IsAbs(state) {
 		state = filepath.Join(home, ".local", "state")
 	}
+	state = filepath.Join(state, "hale")
 	const enough = 512 << 10 // of requests in one file, three are kept
-	diary, err := journal.Open(filepath.Join(state, "hale", "requests"), enough)
+	diary, err := journal.Open(filepath.Join(state, "requests"), enough)
 	if err != nil {
 		// A full disk is no reason to be without the assistant.
 		log.Error("requests are only remembered until the end of this session", "error", err)
@@ -144,7 +145,7 @@ func here(bus, system *dbus.Conn, lang string, log *slog.Logger) (p session.Part
 	}
 	return session.Parts{
 		Lang: lang, UID: uint32(os.Getuid()), Log: log, Now: time.Now, Pace: session.Normal,
-		Place:   session.Here(bus, dir, home),
+		Place:   session.Here(bus, dir, home, state),
 		System:  systembus.New(system),
 		Diary:   diary,
 		Looks:   &session.Looks{Files: session.Settings(home, os.Getenv), Names: names, Run: session.Outside, Now: time.Now},

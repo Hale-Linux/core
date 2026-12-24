@@ -22,7 +22,7 @@ var (
 	refuseIt   = text.New("İzin verme", "Don’t allow")
 	inMemo     = text.New("Memo’da aç", "Open in Memo")
 	againIt    = text.New("Yeniden dene", "Try again")
-	tooLong    = text.New("Uzun bir komut, tamamını görmek için komut alanını aç.", "It is long. Open the command field to see all of it.")
+	tooLong    = text.New("Buraya sığmıyor, tamamı Memo’nun penceresinde.", "It does not fit here. All of it is in Memo’s window.")
 	notWorked  = text.New("Olmadı: %s", "Didn’t work: %s")
 )
 
@@ -37,7 +37,7 @@ func (l *Live) seen(since time.Time) bool {
 	return l.looked.After(since)
 }
 
-func (l *Live) tell(key string, m notify.Message, chosen func(action string)) {
+func (l *Live) tell(key string, m notify.Message, chosen func(action, token string)) {
 	ctx, cancel := context.WithTimeout(l.ctx, busLimit)
 	defer cancel()
 	shown, err := l.Notices.Show(ctx, m, chosen)
@@ -89,7 +89,7 @@ func (l *Live) tellPending(p api.Pending) {
 	}
 	l.tell(p.ID, notify.Message{Title: title.In(l.Lang), Text: p.Title.In(l.Lang), Stay: true,
 		Actions: []notify.Action{l.action(notify.Default, openIt), l.action("open", openIt), l.action("no", giveUp)}},
-		func(action string) {
+		func(action, _ string) {
 			if action == "no" {
 				l.try(action, func() error { return l.Decide(p.ID, false) })
 				return
@@ -115,17 +115,22 @@ func (l *Live) tellQuestion(r *request, q *question) {
 	if !open() || l.seen(q.asked) {
 		return
 	}
-	m := notify.Message{Title: q.title.In(l.Lang), Text: q.about, Stay: true}
-	if utf8.RuneCountInString(q.about) <= legible {
+	m := notify.Message{Title: q.title.In(l.Lang), Text: q.about.In(l.Lang), Stay: true}
+	fits := utf8.RuneCountInString(m.Text) <= legible
+	if q.clear && fits {
 		m.Actions = []notify.Action{l.action("yes", allowIt), l.action("no", refuseIt)}
-	} else {
-		m.Text = tooLong.In(l.Lang)
-		m.Actions = []notify.Action{l.action("no", refuseIt)}
+	} else { // nobody can say yes to what they do not see
+		if !fits {
+			m.Text = tooLong.In(l.Lang)
+		}
+		m.Actions = []notify.Action{l.action(notify.Default, inMemo), l.action("open", inMemo), l.action("no", refuseIt)}
 	}
-	l.tell(q.step, m, func(action string) {
+	l.tell(q.step, m, func(action, token string) {
 		if action == "yes" || action == "no" {
 			l.try(action, func() error { return l.Decide(q.id, action == "yes") })
+			return
 		}
+		l.try(action, func() error { return l.openWindow(token) })
 	})
 	if !open() {
 		l.forget(q.step)
@@ -140,7 +145,7 @@ func (l *Live) tellEnd(r *request) {
 	ask := text.Clean(r.ask, 80)
 	if r.state == Failed {
 		l.tell("", notify.Message{Title: notWorked.With(ask).In(l.Lang), Text: r.answer,
-			Actions: []notify.Action{l.action("again", againIt)}}, func(action string) {
+			Actions: []notify.Action{l.action("again", againIt)}}, func(action, _ string) {
 			if action == "again" {
 				l.try(action, func() error { return l.Retry(r.id) })
 			}
@@ -149,5 +154,5 @@ func (l *Live) tellEnd(r *request) {
 	}
 	l.tell("", notify.Message{Title: ask, Text: gist(r.answer, 280),
 		Actions: []notify.Action{l.action(notify.Default, inMemo), l.action("open", inMemo)}},
-		func(string) { l.try("open", l.OpenAssistant) })
+		func(_, token string) { l.try("open", func() error { return l.openWindow(token) }) })
 }

@@ -23,13 +23,12 @@ type Memo struct {
 	activity map[string]string
 	changed  chan struct{}
 	chats    int
-	answers  map[string]chan bool // open questions
+	answers  map[string]chan bool     // open questions
+	working  map[string]chan struct{} // chats at work; closed when they shall stop
 
 	// Play answers a request. It gets the message and the chat, and writes with
 	// the functions of Turn. Returning ends the answer.
 	Play func(turn *Turn)
-	// Shown are the chats the window was told to show.
-	Shown []string
 	// Sent are the requests that came in, as "chat: message".
 	Sent []string
 	// Refuse makes it forget its chats.
@@ -39,7 +38,7 @@ type Memo struct {
 // NewMemo returns an assistant that sleeps. address is the file where it says
 // where it is once it is awake.
 func NewMemo(t *testing.T, address string) *Memo {
-	return &Memo{t: t, address: address, activity: map[string]string{"state": "idle"}, changed: make(chan struct{}), answers: map[string]chan bool{}}
+	return &Memo{t: t, address: address, activity: map[string]string{"state": "idle"}, changed: make(chan struct{}), answers: map[string]chan bool{}, working: map[string]chan struct{}{}}
 }
 
 // Wake starts it.
@@ -49,10 +48,14 @@ func (m *Memo) Wake() {
 	mux.HandleFunc("POST /api/chats/new", m.newChat)
 	mux.HandleFunc("POST /api/send/stream", m.send)
 	mux.HandleFunc("POST /api/agent/permission", m.permit)
-	mux.HandleFunc("POST /api/chats/switch", func(_ http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /api/chats/stop", func(_ http.ResponseWriter, r *http.Request) {
 		m.mu.Lock()
 		defer m.mu.Unlock()
-		m.Shown = append(m.Shown, body(r)["id"])
+		chat := body(r)["chat_id"]
+		if stop, ok := m.working[chat]; ok {
+			close(stop)
+			delete(m.working, chat)
+		}
 	})
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -81,6 +84,16 @@ func (m *Memo) Sleep(polite bool) {
 		s.CloseClientConnections()
 		s.Close()
 	}
+}
+
+// Fall ends it in the middle of everything.
+func (m *Memo) Fall() {
+	m.mu.Lock()
+	s := m.server
+	m.server = nil
+	_ = os.Remove(m.address)
+	m.mu.Unlock()
+	s.CloseClientConnections()
 }
 
 // Does sets what it does at the moment.
@@ -147,10 +160,19 @@ func (m *Memo) send(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "no such chat", http.StatusNotFound)
 		return
 	}
-	turn := &Turn{memo: m, w: w, r: r, Message: b["message"]}
+	// As in the real one, the work goes on when nobody listens any more.
+	turn := &Turn{memo: m, w: w, stop: make(chan struct{}), Message: b["message"]}
+	m.mu.Lock()
+	m.working[b["chat_id"]] = turn.stop
+	m.mu.Unlock()
 	play(turn)
 	if !turn.ended {
 		turn.End("")
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.working[b["chat_id"]] == turn.stop {
+		delete(m.working, b["chat_id"])
 	}
 }
 
@@ -172,12 +194,12 @@ type Turn struct {
 	Message string
 	memo    *Memo
 	w       http.ResponseWriter
-	r       *http.Request
+	stop    chan struct{}
 	ended   bool
 }
 
-// Gone tells whether the person has stopped it.
-func (t *Turn) Gone() <-chan struct{} { return t.r.Context().Done() }
+// Gone tells whether it was told to stop.
+func (t *Turn) Gone() <-chan struct{} { return t.stop }
 
 // Event sends an event of the agent.
 func (t *Turn) Event(e map[string]any) {
@@ -195,9 +217,9 @@ func (t *Turn) Say(pieces ...string) {
 // Think writes a thought.
 func (t *Turn) Think(s string) { event(t.w, map[string]any{"thinking": s}) }
 
-// Step sends an event about a step.
+// Step sends an event about a step. args is JSON.
 func (t *Turn) Step(kind, id, state, tool, args string) {
-	t.Event(map[string]any{"type": kind, "tool": tool, "args": args, "step": map[string]any{"id": id, "state": state}})
+	t.Event(map[string]any{"type": kind, "tool": tool, "args": json.RawMessage(args), "step": map[string]any{"id": id, "state": state}})
 }
 
 // Found says what a step brought to light; what was said so far was on the way.
@@ -211,7 +233,7 @@ func (t *Turn) Ask(request, step, tool, args string) bool {
 	t.memo.mu.Lock()
 	t.memo.answers[request] = c
 	t.memo.mu.Unlock()
-	t.Event(map[string]any{"type": "permission_request", "request_id": request, "tool": tool, "args": args, "step": map[string]any{"id": step, "state": "waiting"}})
+	t.Event(map[string]any{"type": "permission_request", "request_id": request, "tool": tool, "args": json.RawMessage(args), "step": map[string]any{"id": step, "state": "waiting"}})
 	select {
 	case yes := <-c:
 		return yes
@@ -222,10 +244,10 @@ func (t *Turn) Ask(request, step, tool, args string) bool {
 	return false
 }
 
-// Final sends the answer in one piece, the way the agent does at the end.
+// Final sends the answer in one piece, twice, the way the agent does at the end.
 func (t *Turn) Final(s string) {
-	event(t.w, map[string]any{"content": s})
 	t.Event(map[string]any{"type": "final_response", "content": s})
+	event(t.w, map[string]any{"content": s})
 }
 
 // End ends the answer, with an error if there is one.

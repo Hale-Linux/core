@@ -1,7 +1,6 @@
 package session
 
 import (
-	"context"
 	"time"
 
 	"github.com/Hale-Linux/core/internal/watch"
@@ -34,35 +33,6 @@ func (l *Live) follow(files []string, changed func()) {
 		}
 		changed()
 	}
-}
-
-// followSettings notices when the assistant is set up. The closer look starts one
-// of its programs, so it waits until the login is over.
-func (l *Live) followSettings() {
-	first := true
-	l.follow(l.Place.Settings, func() {
-		l.change(func() { l.configured = l.configured || there(l.Place.Settings[0]) })
-		if first {
-			first = false
-			l.sleep(l.Pace.AfterLogin)
-		}
-		l.readSettings()
-	})
-}
-
-func (l *Live) readSettings() {
-	configured := there(l.Place.Settings[0])
-	if configured && there(l.Place.Setup) {
-		ctx, cancel := context.WithTimeout(l.ctx, 15*time.Second)
-		defer cancel()
-		closer, err := l.Place.Status(ctx)
-		if err != nil {
-			l.Log.Warn("the assistant does not say whether it is set up", "error", err)
-		} else {
-			configured = closer
-		}
-	}
-	l.change(func() { l.configured = configured })
 }
 
 func (l *Live) followLooks() {

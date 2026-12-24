@@ -27,45 +27,61 @@ type Place struct {
 	// Settings are the files that are written when it is set up. Without the first
 	// one it is not.
 	Settings []string
+	Verdict  string // the file that remembers what Status said
 	// Status looks closely whether it is set up.
 	Status func(ctx context.Context) (configured bool, err error)
 	// Wake starts it and returns when it answers.
 	Wake func(ctx context.Context) error
-	// Window opens its window.
-	Window func(ctx context.Context) error
+	// Window opens its window with a chat, or as it was left when chat is empty. A
+	// window that is open already comes to the front with the help of token.
+	Window func(ctx context.Context, chat, token string) error
 }
 
-// Here is the place of the assistant that comes with Hale. bus is the session bus.
-func Here(bus *dbus.Conn, runtime, home string) Place {
+// Here is the place of the assistant that comes with Hale. bus is the session bus,
+// state the folder where this service keeps what it has to remember.
+func Here(bus *dbus.Conn, runtime, home, state string) Place {
 	const setup = "/usr/lib/memo/setup"
 	return Place{
 		Address:  filepath.Join(runtime, "memo", "address"),
 		Setup:    setup,
 		Settings: []string{filepath.Join(home, ".memo", "config", "config.yaml"), filepath.Join(home, ".memo", "data", "providers.json")},
+		Verdict:  filepath.Join(state, "memo-status.json"),
 		Status: func(ctx context.Context) (bool, error) {
 			out, err := exec.CommandContext(ctx, setup, "status").Output()
 			if err != nil {
 				return false, err
 			}
-			var said struct {
-				Configured *bool `json:"configured"`
-			}
-			if err := json.Unmarshal(out, &said); err != nil || said.Configured == nil {
-				return false, fmt.Errorf("%s says %.100q", setup, out)
-			}
-			return *said.Configured, nil
+			return isSetUp(out)
 		},
 		Wake: func(ctx context.Context) error { return sd.Job(ctx, bus, "StartUnit", "memo.service") },
-		Window: func(ctx context.Context) error {
+		Window: func(ctx context.Context, chat, token string) error {
 			// In a unit with the name Plasma expects, so that it belongs to the app.
-			unit := "app-com.memo.memo_flutter@" + id.New() + ".service"
-			out, err := exec.CommandContext(ctx, "systemd-run", "--user", "--quiet", "--collect", "--slice=app.slice", "--unit="+unit, "--", "memo", "gui").CombinedOutput()
+			args := []string{"--user", "--quiet", "--collect", "--slice=app.slice", "--unit=app-com.memo.memo_flutter@" + id.New() + ".service"}
+			if token != "" {
+				args = append(args, "--setenv=XDG_ACTIVATION_TOKEN="+token)
+			}
+			args = append(args, "--", "memo", "gui")
+			if chat != "" {
+				args = append(args, "--chat="+chat)
+			}
+			out, err := exec.CommandContext(ctx, "systemd-run", args...).CombinedOutput()
 			if err != nil {
 				return fmt.Errorf("open the window: %w: %.200s", err, out)
 			}
 			return nil
 		},
 	}
+}
+
+// isSetUp reads what `setup status` prints.
+func isSetUp(status []byte) (bool, error) {
+	var said struct {
+		Configured *bool `json:"configured"`
+	}
+	if err := json.Unmarshal(status, &said); err != nil || said.Configured == nil {
+		return false, fmt.Errorf("the status of the assistant is %.100q", status)
+	}
+	return *said.Configured, nil
 }
 
 func there(file string) bool {

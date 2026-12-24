@@ -3,6 +3,7 @@ package words
 import (
 	"encoding/json"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/Hale-Linux/core/internal/text"
 )
@@ -53,22 +54,30 @@ var questions = map[string]question{
 
 var something = question{title: text.New("Memo bir adım için iznini istiyor", "Memo asks for your permission for one step")}
 
+// notHere stands for what cannot be shown.
+var notHere = text.New("Ayrıntısı Memo’nun penceresinde.", "The details are in Memo’s window.")
+
 // maxShown is how much of the matter is shown. More is said to be missing.
 const maxShown = 600
 
 // Question says what the assistant wants to do and with what. args is the JSON
-// that came with it. Arguments nobody knows are not shown: they can hold secrets
-// or names of internal parts.
-func Question(tool, action, args string) (title text.T, about string) {
-	w, ok := questions[tool+"/"+action]
-	if !ok {
-		if w, ok = questions[tool]; !ok {
-			w = something
+// that came with it. clear is false when something is missing that a person has
+// to know before saying yes. Arguments nobody knows are not shown: they can hold
+// secrets or names of internal parts.
+func Question(tool, action, args string) (title, about text.T, clear bool) {
+	w, known := questions[tool+"/"+action]
+	if !known {
+		if w, known = questions[tool]; !known {
+			return something.title, notHere, false
 		}
 	}
+	if len(w.show) == 0 {
+		return w.title, text.T{}, true
+	}
 	var values map[string]any
-	if json.Unmarshal([]byte(args), &values) != nil {
-		return w.title, ""
+	_ = json.Unmarshal([]byte(args), &values) // without values the most important one is missing
+	if written(values[w.show[0]]) == "" {
+		return w.title, notHere, false
 	}
 	var lines []string
 	for _, name := range w.show {
@@ -79,7 +88,8 @@ func Question(tool, action, args string) (title text.T, about string) {
 			lines = append(lines, s)
 		}
 	}
-	return w.title, text.Code(strings.Join(lines, "\n"), maxShown)
+	all := strings.Join(lines, "\n")
+	return w.title, text.Same(text.Code(all, maxShown)), utf8.RuneCountInString(all) <= maxShown
 }
 
 func written(v any) string {
