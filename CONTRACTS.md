@@ -59,6 +59,8 @@ requests. Also: `GET /v1/health`, `POST /v1/rollback {"snapshot_id"}`,
 
 * `ring` is the tier of 3.2: 0 `read`, 1 `session`, 2 `system`, 3 `critical`. `output` is for the
   assistant and in English, `text` (`{"tr", "en"}`, missing when there is nothing to say) for people.
+* `"remote": true` comes with a failure whose cause a program named and that lies outside of this computer: there
+  is no network, or a server does not do its part. Events have it, too. `hale-update.service` ends well then.
 * An `approved` answer does not exist: after `pending_approval` or `running`, send the identical
   request again to wait on, or follow the event `snapshot_id`. A request that has ended is not run
   a second time for somebody who still waits for it.

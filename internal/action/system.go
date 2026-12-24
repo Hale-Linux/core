@@ -39,10 +39,20 @@ func imageStatus(ctx context.Context, w *World, _ Call) (*Plan, error) {
 		}}, nil
 }
 
+// serverWaits is how long the server has to answer. It ends before the actions do
+// that ask, so that they can say what was missing.
+var serverWaits = 90 * time.Second
+
 // askServer looks for a new version. Only a description of it is downloaded.
 func askServer(ctx context.Context, w *World) error {
-	if _, err := w.Programs.Run(ctx, Program{Name: "bootc-check", Args: []string{"/usr/bin/bootc", "upgrade", "--check"}}); err != nil {
-		return failure(err, "Güncelleme sunucusuna ulaşılamadı.", "The update server cannot be reached.")
+	asking, cancel := context.WithTimeout(ctx, serverWaits)
+	defer cancel()
+	_, err := w.Programs.Run(asking, Program{Name: "bootc-check", Args: []string{"/usr/bin/bootc", "upgrade", "--check"}})
+	if err != nil && ctx.Err() == nil && errors.Is(asking.Err(), context.DeadlineExceeded) {
+		return &Problem{Text: text.New("Güncelleme sunucusundan yanıt gelmedi.", "No answer came from the update server."), Output: err.Error(), Remote: true}
+	}
+	if err != nil {
+		return failure(err, "Yeni sürüm aranamadı.", "It was not possible to look for a new version.")
 	}
 	return nil
 }
@@ -138,7 +148,7 @@ func download(ctx context.Context, w *World, tell Tell, uid uint32, i *images, w
 		}
 		other := problem("Bu sırada sunucuya başka bir sürüm geldi, bu yüzden hiçbir şey kurulmadı.", "Another version has come to the server in the meantime, so nothing was installed.",
 			errors.Join(errors.New(got.json()), err).Error())
-		other.Again = true
+		other.Again, other.Remote = true, true
 		return other
 	}
 	if _, err := w.Programs.Run(ctx, Program{Name: "bootc-apply", Args: []string{"/usr/bin/bootc", "upgrade", "--from-downloaded"}}); err != nil {

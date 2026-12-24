@@ -283,9 +283,32 @@ func TestPrepare(t *testing.T) {
 	if code := prepare(); code != 0 || !slices.Equal(d.calls, []string{looks, looks, loads}) {
 		t.Errorf("exit code %d, %q", code, d.calls)
 	}
-	d.first = []api.Answer{{Status: api.StatusFailed, Text: text.New("Güncelleme sunucusuna ulaşılamadı.", "The update server cannot be reached.")}}
-	if code := prepare(); code != 1 || !slices.Equal(d.calls, []string{looks}) || !strings.Contains(e.String(), "cannot be reached") {
-		t.Errorf("exit code %d, %q, %s", code, d.calls, e.String())
+	// Without a network the unit has done its work. When this computer is at fault it
+	// fails. What the program said is in the journal both times.
+	for _, c := range []struct {
+		what   api.Answer
+		code   int
+		reader []string
+	}{
+		{api.Answer{Text: text.New("İnternete ulaşılamadı.", "The internet cannot be reached."), Output: "dial tcp: lookup ghcr.io:\nno such host", Remote: true}, 0, []string{"The internet cannot be reached.", "lookup ghcr.io: no such host"}},
+		{api.Answer{Text: text.New("Yeni sürüm aranamadı.", "It was not possible to look for a new version."), Output: "Connection reset by peer"}, 1, []string{"not possible to look", "Connection reset by peer"}},
+	} {
+		c.what.Status = api.StatusFailed
+		d.first = []api.Answer{c.what}
+		e.Reset()
+		if code := prepare(); code != c.code || !slices.Equal(d.calls, []string{looks}) {
+			t.Errorf("exit code %d, %q, %s", code, d.calls, e.String())
+		}
+		wants(t, e.String(), c.reader...)
+	}
+	// The same when the network leaves in the middle of the download.
+	for remote, want := range map[bool]int{true: 0, false: 1} {
+		lost := event("X", api.StateFailed, api.UndoNo, "Sistem güncellenemedi", "The system could not be updated")
+		lost.Remote = remote
+		d.first, d.answer, d.life = []api.Answer{found}, api.Answer{Status: api.StatusFailed, SnapshotID: "X"}, []api.Event{lost}
+		if code := prepare(); code != want || !slices.Equal(d.calls, []string{looks, loads}) {
+			t.Errorf("remote %t: exit code %d, %q", remote, code, d.calls)
+		}
 	}
 	why = "the battery is low"
 	if code := prepare(); code != 0 || len(d.calls) != 0 || !strings.Contains(o.String(), why) {

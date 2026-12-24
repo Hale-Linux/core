@@ -130,7 +130,7 @@ func (d Desktop) Ask(ctx context.Context, question string, hear func(kind, text 
 				_ = d.read(ctx, &api.Current{}, "Current")
 			}
 			if kind == "error" {
-				return &problem{text.Same(piece), bad}
+				return &problem{text: text.Same(piece), code: bad}
 			}
 			hear(kind, piece)
 			if kind == "done" {

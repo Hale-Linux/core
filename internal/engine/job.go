@@ -64,6 +64,7 @@ type outcome struct {
 	output string
 	reason string // for the assistant
 	silent bool   // nothing was done, and nobody needs to read about it who was not told to
+	remote bool   // it failed for a cause outside of this computer
 }
 
 // Why a job was stopped from outside.
@@ -337,7 +338,7 @@ func (e *Engine) failed(ctx context.Context, err error) outcome {
 	}
 	var p *action.Problem
 	if errors.As(err, &p) {
-		return outcome{state: api.StateFailed, detail: p.Text, output: p.Output, reason: p.Text.EN}
+		return outcome{state: api.StateFailed, detail: p.Text, output: p.Output, reason: p.Text.EN, remote: p.Remote}
 	}
 	e.log.Error("an action failed", "error", err)
 	why := text.New("Beklenmeyen bir hata oldu.", "Something unexpected went wrong.")
@@ -384,7 +385,7 @@ func (e *Engine) close(j *job, o outcome, onlyWaiting bool) (ended, wasWaiting b
 		j.expiry.Stop()
 	}
 	status := map[string]string{api.StateDone: api.StatusOK, api.StateFailed: api.StatusFailed, api.StateRefused: api.StatusDenied}[o.state]
-	j.answer = api.Answer{Status: status, Ring: j.ring, Output: clip(o.output), Reason: o.reason, Text: o.detail}
+	j.answer = api.Answer{Status: status, Ring: j.ring, Output: clip(o.output), Reason: o.reason, Text: o.detail, Remote: o.remote}
 	if status == api.StatusDenied && o.reason == "" {
 		j.answer.Reason = o.detail.EN
 	}
@@ -393,7 +394,7 @@ func (e *Engine) close(j *job, o outcome, onlyWaiting bool) (ended, wasWaiting b
 	// An event that was begun has to end, also when nothing came of it.
 	write := rec.State != "" || j.plan != nil && !o.silent
 	if write {
-		rec.State, rec.Detail = o.state, o.detail
+		rec.State, rec.Detail, rec.Remote = o.state, o.detail, o.remote
 		titles := j.def.TitlesBefore()
 		if j.plan != nil {
 			titles = j.plan.Titles
@@ -422,6 +423,10 @@ func (e *Engine) close(j *job, o outcome, onlyWaiting bool) (ended, wasWaiting b
 		delete(e.jobs, j.key) // nobody comes back for it
 	}
 	e.mu.Unlock()
+	if o.state == api.StateFailed && o.output != "" && j.by.UID == 0 {
+		// Nobody was there to read what the program said.
+		e.log.Warn("the system could not do something by itself", "action", j.def.Name, "said", o.output)
+	}
 
 	// First on the disk, then to whoever waits.
 	if write {

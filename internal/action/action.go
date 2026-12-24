@@ -117,6 +117,9 @@ type Problem struct {
 	// Again is set when nothing was done because something else came of it than what
 	// was shown. The same request is worth another question.
 	Again bool
+	// Remote is set when the program said that the cause lies outside of this
+	// computer: there is no network, or a server does not do its part.
+	Remote bool
 }
 
 func (p *Problem) Error() string {

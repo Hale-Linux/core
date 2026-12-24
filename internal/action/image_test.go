@@ -168,6 +168,56 @@ func TestNeverBackByAccident(t *testing.T) {
 	}
 }
 
+// What went wrong is only named when the program named it, and what it said is kept.
+func TestWhyThereIsNoAnswer(t *testing.T) {
+	defer func(d time.Duration) { serverWaits = d }(serverWaits)
+	check := func(f *fake) *Problem {
+		t.Helper()
+		_, p, err := plan(t, f, api.Request{Tool: toolPackages, Action: "bootc_check"}, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = do(t, p)
+		var problem *Problem
+		if !errors.As(err, &problem) {
+			t.Fatalf("got %v", err)
+		}
+		sentence(t, problem.Text)
+		return problem
+	}
+	const pinging = `error: Creating importer: failed to invoke method OpenImage: pinging container registry ghcr.io: `
+	for said, want := range map[string]struct {
+		text   string
+		remote bool
+	}{
+		pinging + `Get "https://ghcr.io/v2/": dial tcp: lookup ghcr.io: no such host`:                                 {"İnternete ulaşılamadı.", true},
+		pinging + `Get "https://ghcr.io/v2/": dial tcp: lookup ghcr.io on 127.0.0.53:53: server misbehaving`:          {"İnternete ulaşılamadı.", true},
+		pinging + `Get "https://ghcr.io/v2/": dial tcp 140.82.121.34:443: connect: network is unreachable`:            {"İnternete ulaşılamadı.", true},
+		pinging + `Get "https://ghcr.io/v2/": dial tcp 140.82.121.34:443: connect: connection refused`:                {"Sunucuya ulaşılamadı.", true},
+		pinging + `Get "https://ghcr.io/v2/": net/http: TLS handshake timeout`:                                        {"Sunucu yanıt vermedi.", true},
+		pinging + `Get "https://ghcr.io/v2/": tls: failed to verify certificate: x509: certificate is valid for wifi`: {"Sunucunun kimliği doğrulanamadı.", true},
+		pinging + `received unexpected HTTP status: 503 Service Unavailable`:                                          {"Sunucu isteği geri çevirdi.", true},
+		`Failed to start transient service unit: Connection reset by peer`:                                            {"Yeni sürüm aranamadı.", false},
+		`Failed to connect to bus: Connection refused`:                                                                {"Yeni sürüm aranamadı.", false},
+		`dial unix /run/x.sock: connect: permission denied`:                                                           {"Yeni sürüm aranamadı.", false},
+		`error: System not booted via bootc`:                                                                          {"Yeni sürüm aranamadı.", false},
+		`error: write: No space left on device`:                                                                       {"Diskte yeterli boş yer yok.", false},
+	} {
+		f := newFake(t)
+		f.programs["bootc"] = func([]string) (string, error) { return "", &ExitError{Code: 1, Text: said} }
+		if p := check(f); p.Text.TR != want.text || p.Remote != want.remote || !strings.Contains(p.Output, said) {
+			t.Errorf("%s: %+v", said, p)
+		}
+	}
+	// Nothing came for a long time. That much is known, and no more.
+	serverWaits = 20 * time.Millisecond
+	f := newFake(t)
+	f.programs["bootc"] = func([]string) (string, error) { time.Sleep(60 * time.Millisecond); return "", errors.New("killed") }
+	if p := check(f); !p.Remote || p.Text.TR != "Güncelleme sunucusundan yanıt gelmedi." {
+		t.Errorf("%+v", p)
+	}
+}
+
 // Two versions with the same name are told apart by when they were made.
 func TestVersionsWithOneName(t *testing.T) {
 	made := func(digest, at string) *image { return &image{Version: "0.1", Digest: "sha256:" + digest, Time: at} }

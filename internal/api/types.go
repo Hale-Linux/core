@@ -47,6 +47,9 @@ type Answer struct {
 	UndoAvailable bool   `json:"undo_available"`
 	// Text says the same as Reason, for people.
 	Text text.T `json:"text,omitzero"`
+	// Remote is set when it failed for a cause outside of this computer: there is
+	// no network, or a server does not do its part.
+	Remote bool `json:"remote,omitempty"`
 }
 
 // State values of an Event.
@@ -94,6 +97,8 @@ type Event struct {
 	Asked *Asker `json:"asked,omitempty"`
 	// Progress is there while something runs and somebody knows how far it is.
 	Progress *Progress `json:"progress,omitempty"`
+	// Remote is as in Answer.
+	Remote bool `json:"remote,omitempty"`
 }
 
 // Progress is how far something is.

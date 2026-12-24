@@ -43,10 +43,14 @@ func TestAnotherVersionIsAskedForAgain(t *testing.T) {
 func TestAnotherVersionWithoutAPerson(t *testing.T) {
 	b := newBench(t)
 	b.With(func() { b.Newer, b.Surprise = "45.2", "45.3" })
-	if a := b.send(Caller{UID: 0, Actor: api.ActorSystem}, api.Request{Tool: "sys_package_env", Action: "bootc_upgrade"}); a.Status != api.StatusFailed {
+	if a := b.send(Caller{UID: 0, Actor: api.ActorSystem}, api.Request{Tool: "sys_package_env", Action: "bootc_upgrade"}); a.Status != api.StatusFailed || !a.Remote {
 		t.Errorf("%+v", a)
 	}
 	same(t, b.Done(), []string{"drop cleanup --pending"})
+	// Whoever runs this on a timer can tell that nothing is broken here.
+	if last := b.Events(Caller{UID: 0}, 1, 0)[0]; !last.Remote || last.State != api.StateFailed {
+		t.Errorf("%+v", last)
+	}
 	if len(b.Pending(Caller{UID: worldtest.Deniz})) != 0 || b.Busy() {
 		t.Error("somebody is asked about it")
 	}

@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -23,7 +24,7 @@ func (a *App) see(ctx context.Context, s System, answer api.Answer) error {
 			if what.Empty() {
 				what = text.New("Olmadı.", "It did not work.")
 			}
-			return &problem{what, bad}
+			return &problem{text: what, code: bad, said: answer.Output, remote: answer.Remote}
 		}
 		if what.Empty() {
 			what = text.New("Zaten öyle, değişen bir şey yok.", "It is already so, nothing has changed.")
@@ -65,7 +66,7 @@ func (a *App) see(ctx context.Context, s System, answer api.Answer) error {
 		return err
 	}
 	if e.State != api.StateDone {
-		return &problem{code: bad}
+		return &problem{code: bad, remote: e.Remote}
 	}
 	return nil
 }
@@ -208,9 +209,30 @@ func (a *App) update(ctx context.Context, args []string) error {
 	return a.request(ctx, args, "bootc_upgrade", "hale update")
 }
 
-// prepare downloads a new version when nobody asked for it, at a good moment. It
-// starts with the next restart, and it can be taken back like everything else.
+// prepare is what the timer does. A computer without a network, or a server that is
+// down, is nothing to be repaired here: then the unit has done its work. It fails
+// only when something is wrong with this computer.
 func (a *App) prepare(ctx context.Context) error {
+	err := a.fetch(ctx)
+	p := (*problem)(nil)
+	if !errors.As(err, &p) {
+		return err
+	}
+	if p.said != "" { // nobody else keeps what the program said
+		fmt.Fprintln(a.Err, text.Clean(p.said, 2000))
+	}
+	if !p.remote {
+		return err
+	}
+	if !p.text.Empty() {
+		fmt.Fprintln(a.Err, p.text.In(a.Lang))
+	}
+	return nil
+}
+
+// fetch downloads a new version when nobody asked for it, at a good moment. It
+// starts with the next restart, and it can be taken back like everything else.
+func (a *App) fetch(ctx context.Context) error {
 	if why := a.NotNow(ctx); why != "" {
 		fmt.Fprintln(a.Out, "not now:", why)
 		return nil

@@ -92,15 +92,17 @@ func init() {
 
 // problem is an error with words for the person.
 type problem struct {
-	text text.T
-	code int
+	text   text.T
+	code   int
+	said   string // by the program that failed
+	remote bool   // the cause lies outside of this computer
 }
 
 func (p *problem) Error() string { return p.text.EN }
 
-func say(tr, en string) error { return &problem{text.New(tr, en), bad} }
+func say(tr, en string) error { return &problem{text: text.New(tr, en), code: bad} }
 
-func misused(tr, en string) error { return &problem{text.New(tr, en), usage} }
+func misused(tr, en string) error { return &problem{text: text.New(tr, en), code: usage} }
 
 // Run does what args say and returns the exit code.
 func (a *App) Run(ctx context.Context, args []string) int {

@@ -34,29 +34,55 @@ var packages = []*Def{
 	{Tool: toolPackages, Name: "distrobox_remove", Tier: policy.Session, Internal: true, Lane: "boxes", Limit: 5 * time.Minute, Args: []Arg{boxArg}, Plan: boxRemove},
 }
 
-// said is what a program's complaint means for the person.
+// said is what a program's complaint means for the person. remote tells that the
+// cause lies outside of this computer. The first part that fits counts.
 var said = []struct {
-	part string
-	text text.T
+	part   string
+	remote bool
+	text   text.T
 }{
-	{"no remote refs found", text.New("Flathub’da bu adda bir uygulama yok.", "There is no app with this name on Flathub.")},
-	{"nothing matches", text.New("Flathub’da bu adda bir uygulama yok.", "There is no app with this name on Flathub.")},
-	{"no space left", text.New("Diskte yeterli boş yer yok.", "There is not enough free space.")},
-	{"not enough space", text.New("Diskte yeterli boş yer yok.", "There is not enough free space.")},
-	{"not enough disk space", text.New("Diskte yeterli boş yer yok.", "There is not enough free space.")},
-	{"could not resolve", text.New("İnternete ulaşılamadı.", "The internet cannot be reached.")},
-	{"couldn't resolve", text.New("İnternete ulaşılamadı.", "The internet cannot be reached.")},
-	{"no such host", text.New("İnternete ulaşılamadı.", "The internet cannot be reached.")},
-	{"network is unreachable", text.New("İnternete ulaşılamadı.", "The internet cannot be reached.")},
-	{"temporary failure in name resolution", text.New("İnternete ulaşılamadı.", "The internet cannot be reached.")},
-	{"error sending request", text.New("Güncelleme sunucusuna ulaşılamadı.", "The update server cannot be reached.")},
-	{"connection timed out", text.New("Sunucu yanıt vermedi.", "The server did not answer.")},
-	{"timeout was reached", text.New("Sunucu yanıt vermedi.", "The server did not answer.")},
-	{"signature", text.New("Dosyanın imzası doğrulanamadı.", "The signature of the file could not be verified.")},
-	{"is running", text.New("Uygulama açık. Kapatıp yeniden dene.", "The app is open. Close it and try again.")},
+	{"no remote refs found", false, noSuchApp},
+	{"nothing matches", false, noSuchApp},
+	{"no space left", false, noSpace},
+	{"not enough space", false, noSpace},
+	{"not enough disk space", false, noSpace},
+	{"could not resolve", true, noNetwork},
+	{"couldn't resolve", true, noNetwork},
+	{"no such host", true, noNetwork},
+	{"server misbehaving", true, noNetwork}, // the name server of this computer has nobody to ask
+	{"network is unreachable", true, noNetwork},
+	{"temporary failure in name resolution", true, noNetwork},
+	{"failed to lookup address", true, noNetwork},
+	{"error sending request", true, noServer},
+	{"no route to host", true, noServer},
+	{"connection timed out", true, noAnswer},
+	{"timeout was reached", true, noAnswer},
+	{"i/o timeout", true, noAnswer},
+	{"tls handshake timeout", true, noAnswer},
+	{"dial tcp", true, noServer}, // not a socket of this computer: that would be "dial unix"
+	{"read tcp", true, text.New("Sunucuyla bağlantı koptu.", "The connection to the server broke.")},
+	{"x509:", true, text.New("Sunucunun kimliği doğrulanamadı.", "The identity of the server could not be verified.")},
+	{"manifest unknown", true, turnedDown},
+	{"toomanyrequests", true, turnedDown},
+	{"unexpected http status", true, turnedDown},
+	{"invalid status code from registry", true, turnedDown},
+	{"requested access to the resource is denied", true, turnedDown},
+	{"unauthorized: ", true, turnedDown},
+	{"signature", false, text.New("Dosyanın imzası doğrulanamadı.", "The signature of the file could not be verified.")},
+	{"is running", false, text.New("Uygulama açık. Kapatıp yeniden dene.", "The app is open. Close it and try again.")},
 }
 
-// failure turns the error of a program into one a person understands.
+var (
+	noSuchApp  = text.New("Flathub’da bu adda bir uygulama yok.", "There is no app with this name on Flathub.")
+	noSpace    = text.New("Diskte yeterli boş yer yok.", "There is not enough free space.")
+	noNetwork  = text.New("İnternete ulaşılamadı.", "The internet cannot be reached.")
+	noServer   = text.New("Sunucuya ulaşılamadı.", "The server cannot be reached.")
+	noAnswer   = text.New("Sunucu yanıt vermedi.", "The server did not answer.")
+	turnedDown = text.New("Sunucu isteği geri çevirdi.", "The server turned the request down.")
+)
+
+// failure turns the error of a program into one a person understands. tr and en are
+// for what nobody knows: they say what did not work, never why.
 func failure(err error, tr, en string) error {
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return err
@@ -64,7 +90,7 @@ func failure(err error, tr, en string) error {
 	low := strings.ToLower(err.Error())
 	for _, s := range said {
 		if strings.Contains(low, s.part) {
-			return &Problem{Text: s.text, Output: err.Error()}
+			return &Problem{Text: s.text, Output: err.Error(), Remote: s.remote}
 		}
 	}
 	return problem(tr, en, err.Error())
