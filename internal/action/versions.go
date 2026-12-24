@@ -122,6 +122,13 @@ func (e *bootcEntry) image() *image {
 	return i
 }
 
+func (e *bootcEntry) commit() string {
+	if e == nil || e.Ostree == nil {
+		return ""
+	}
+	return e.Ostree.Checksum
+}
+
 func readImages(ctx context.Context, w *World) (*images, error) {
 	out, err := w.Programs.Run(ctx, Program{Name: "bootc-status", Args: []string{"/usr/bin/bootc", "status", "--format=json", "--format-version=1"}})
 	if err != nil {
@@ -142,7 +149,7 @@ func readImages(ctx context.Context, w *World) (*images, error) {
 	if s.Booted.image() == nil {
 		return nil, problem("Bu bilgisayar Hale’nin güncelleme düzeniyle kurulmamış.", "This computer was not installed with Hale’s update system.", "bootc status has no booted image")
 	}
-	i := &images{Running: s.Booted.image(), Next: s.Staged.image(), Previous: s.Rollback.image(), GoesBack: s.RollbackQueued, Newer: s.Booted.CachedUpdate.image(), zone: w.Now().Location()}
+	i := &images{Running: s.Booted.image(), Next: s.Staged.image(), Previous: s.Rollback.image(), GoesBack: s.RollbackQueued, Newer: offered(w, s.Booted, s.Staged, s.Rollback), zone: w.Now().Location()}
 	if s.Staged != nil && s.Staged.DownloadOnly {
 		i.Next, i.Loaded = nil, i.Next
 	}
