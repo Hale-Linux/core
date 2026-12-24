@@ -168,7 +168,7 @@ func bad(format string, args ...any) error {
 }
 
 // all is the complete list.
-var all = slices.Concat(services, packages, system, snapshots, desktop, graphics, network, control)
+var all = slices.Concat(services, packages, system, snapshots, desktop, design, graphics, network, control)
 
 var byName = func() map[string]*Def {
 	m := make(map[string]*Def, len(all))

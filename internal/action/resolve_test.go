@@ -87,11 +87,17 @@ func TestMemoSourceAgrees(t *testing.T) {
 			}
 		}
 		for _, action := range actions {
+			if tool == toolDesktop && action == "design_help" {
+				continue // the assistant answers this one itself
+			}
 			if d := byName[tool+"."+action]; d == nil || d.Internal {
 				t.Errorf("%s: the assistant offers %q, which is unknown here", tool, action)
 			}
 		}
 		for name := range s.Properties {
+			if tool == toolDesktop && name == "picture" {
+				continue // it becomes "file" before it gets here
+			}
 			if name != "action" && !contains(knownArgs(tool), name) {
 				t.Errorf("%s: the assistant offers the argument %q, which is unknown here", tool, name)
 			}
@@ -158,6 +164,21 @@ func TestBadRequests(t *testing.T) {
 		{"sys_kde_control", "display_set", args{"scale": "0.01"}},
 		{"sys_kde_control", "power_profile", args{"profile": "turbo"}},
 		{"sys_kde_control", "theme_apply", args{"scheme": "/etc/shadow"}},
+		{"sys_kde_control", "design_apply", nil},
+		{"sys_kde_control", "design_apply", args{"design": "[]"}},
+		{"sys_kde_control", "design_apply", args{"design": "{}"}},
+		{"sys_kde_control", "design_apply", args{"design": `{"strip":`}},
+		{"sys_kde_control", "design_apply", args{"design": "{\"a\":\"\xff\"}"}},
+		{"sys_kde_control", "design_apply", args{"design": `{"name":"` + strings.Repeat("a", maxDesign) + `"}`}},
+		{"sys_kde_control", "design_undo", args{"id": "--help"}},
+		{"sys_kde_control", "design_undo", args{"id": "../x"}},
+		{"sys_kde_control", "design_reset", args{"fields": "--all"}},
+		{"sys_kde_control", "design_reset", args{"fields": "strip;id"}},
+		{"sys_kde_control", "design_reset", args{"fields": ","}},
+		{"sys_kde_control", "design_reset", args{"confirmed": "maybe"}},
+		{"sys_kde_control", "design_palette", nil},
+		{"sys_kde_control", "design_palette", args{"file": "a.png"}},
+		{"sys_kde_control", "design_palette", args{"file": "/a\x00b"}},
 		{"sys_kde_control", "theme_apply", args{"scheme": "--help"}},
 		{"sys_kde_control", "kwin_tile", args{"layout": "../../tmp/evil"}},
 		{"sys_network_security", "firewall_add_port", args{"port": "0/tcp"}},

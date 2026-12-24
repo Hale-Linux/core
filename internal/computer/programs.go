@@ -118,6 +118,9 @@ func (r *Programs) run(ctx context.Context, p action.Program, progress string) (
 	if p.Merge {
 		cmd.Stderr = out
 	}
+	if p.Input != "" { // systemd-run --pipe hands it on
+		cmd.Stdin = strings.NewReader(p.Input)
+	}
 	err := cmd.Run()
 	if ctx.Err() != nil {
 		return out.String(), context.Cause(ctx)

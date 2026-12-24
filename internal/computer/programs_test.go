@@ -77,6 +77,15 @@ exec "$@"
 	}
 }
 
+// What a program reads is handed on and stands in no command line.
+func TestInput(t *testing.T) {
+	r, calls := programs(t)
+	out, err := r.Run(t.Context(), action.Program{Name: "design", Input: "{\"a\":1}\n", Args: []string{"/usr/bin/cat"}})
+	if err != nil || out != "{\"a\":1}\n" || strings.Contains(strings.Join(calls(), "\n"), `"a"`) {
+		t.Errorf("%q, %v, called %q", out, err, calls())
+	}
+}
+
 func TestRunsPrograms(t *testing.T) {
 	r, calls := programs(t)
 	out, err := r.Run(t.Context(), action.Program{Look: true, Args: []string{"/usr/bin/printf", "%s|", "$HOME", "a b", "*", ";id"}})

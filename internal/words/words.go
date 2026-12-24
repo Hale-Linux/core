@@ -53,6 +53,8 @@ var (
 	GoesOn        = text.New("Arkada sürüyor", "Goes on in the background")
 	NotAllowed    = text.New("İzin verilmedi", "Not allowed")
 	Asks          = text.New("Memo bir şey soruyor", "Memo has a question")
+	NewChat       = text.New("Yeni sohbet", "New chat")
+	LookAtIt      = text.New("Bu resme bir bak.", "Have a look at this picture.")
 )
 
 // general is for tools this table does not know.
@@ -88,6 +90,13 @@ var system = map[string]Phrase{
 	"sys_kde_control/power_profile": p("Güç ayarını değiştiriyor", "Güç ayarını değiştirdi", "Changing the power mode", "Changed the power mode"),
 	"sys_kde_control/theme_apply":   p("Görünümü değiştiriyor", "Görünümü değiştirdi", "Changing the look", "Changed the look"),
 	"sys_kde_control/kwin_tile":     p("Pencereleri diziyor", "Pencereleri dizdi", "Arranging windows", "Arranged windows"),
+
+	"sys_kde_control/design_show":    p("Tasarıma bakıyor", "Tasarıma baktı", "Looking at the design", "Looked at the design"),
+	"sys_kde_control/design_help":    p("Tasarıma bakıyor", "Tasarıma baktı", "Looking at the design", "Looked at the design"),
+	"sys_kde_control/design_palette": p("Resmin renklerine bakıyor", "Resmin renklerine baktı", "Reading a picture’s colours", "Read a picture’s colours"),
+	"sys_kde_control/design_apply":   p("Tasarımı değiştiriyor", "Tasarımı değiştirdi", "Changing the design", "Changed the design"),
+	"sys_kde_control/design_undo":    p("Önceki tasarıma dönüyor", "Önceki tasarıma döndü", "Going back to the design before", "Went back to the design before"),
+	"sys_kde_control/design_reset":   p("İlk hâline getiriyor", "İlk hâline getirdi", "Going back to how it came", "Went back to how it came"),
 
 	"sys_gpu_model_orchestrator/gpu_telemetry": p("Ekran kartına bakıyor", "Ekran kartına baktı", "Checking the graphics card", "Checked the graphics card"),
 

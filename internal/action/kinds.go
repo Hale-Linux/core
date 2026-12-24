@@ -17,10 +17,12 @@ type kind struct {
 // kinds has every action that can be asked for, in the order to show them.
 var kinds = []kind{
 	{text.New("Bakmak ve okumak", "Looking and reading"), []string{toolServices + ".status", toolServices + ".logs", toolSnapshots + ".list", toolSnapshots + ".diff",
-		toolPackages + ".bootc_status", toolPackages + ".bootc_check", toolGraphics + ".gpu_telemetry", toolNetwork + ".audit"}},
+		toolPackages + ".bootc_status", toolPackages + ".bootc_check", toolGraphics + ".gpu_telemetry", toolNetwork + ".audit",
+		toolDesktop + ".design_show", toolDesktop + ".design_palette"}},
 	{text.New("Uygulama kurmak ve kaldırmak", "Installing and removing apps"), []string{toolPackages + ".flatpak_install", toolPackages + ".flatpak_remove"}},
 	{text.New("Ses, ekran, görünüm, güç", "Sound, display, looks, power"), []string{toolDesktop + ".display_set", toolDesktop + ".audio_route", toolDesktop + ".power_profile",
-		toolDesktop + ".theme_apply", toolDesktop + ".kwin_tile"}},
+		toolDesktop + ".theme_apply", toolDesktop + ".kwin_tile",
+		toolDesktop + ".design_apply", toolDesktop + ".design_undo", toolDesktop + ".design_reset"}},
 	{text.New("Ayrı bir ortamda komut çalıştırmak", "Running commands in a separate place"), []string{toolPackages + ".distrobox_create", toolPackages + ".distrobox_exec", toolNetwork + ".sandbox_run"}},
 	{text.New("Dosyaların için geri dönüş noktası almak", "Making a restore point of your files"), []string{toolSnapshots + ".create"}},
 	{text.New("Hizmetler", "Services"), []string{toolServices + ".start", toolServices + ".stop", toolServices + ".restart", toolServices + ".enable", toolServices + ".disable"}},

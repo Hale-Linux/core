@@ -34,7 +34,8 @@ type fake struct {
 	sink     string
 	mood     string
 	scheme   string
-	screen   string // JSON of the display
+	screen   string   // JSON of the display
+	designs  []string // of the person, the last one is in use
 	mu       sync.Mutex
 }
 
@@ -237,7 +238,7 @@ func newFake(t *testing.T) *fake {
 		"journalctl": func(a []string) (string, error) { return "log line " + a[len(a)-1] + "\n", nil },
 		"systemctl":  f.systemctl, "flatpak": f.flatpak, "podman": func([]string) (string, error) { return strings.Join(f.boxes, "\n"), nil },
 		"distrobox": f.distrobox, "bootc": f.bootc, "rpm-ostree": func([]string) (string, error) { f.image = replaceAt(f.image, 1, ""); return "", nil },
-		"kscreen-doctor": f.kscreen, "pactl": f.pactl, "busctl": f.busctl, "plasma-apply-colorscheme": f.colors,
+		"hale-design": f.design, "kscreen-doctor": f.kscreen, "pactl": f.pactl, "busctl": f.busctl, "plasma-apply-colorscheme": f.colors,
 		"haled": func(a []string) (string, error) { f.carried = append(f.carried, a[1]); return "", nil },
 		"bwrap": func(a []string) (string, error) { return "sandboxed: " + a[len(a)-1], nil }, "btrfs": f.btrfs,
 		"ss": func([]string) (string, error) {
@@ -427,7 +428,7 @@ func (f *fake) state() string {
 		}
 	}
 	ports := slices.Sorted(slices.Values(f.ports))
-	fmt.Fprintln(&b, f.power, ports, f.boxes, f.image, f.sink, f.mood, f.scheme, f.Policy.Mode())
+	fmt.Fprintln(&b, f.power, ports, f.boxes, f.image, f.sink, f.mood, f.scheme, f.inUse(), f.Policy.Mode())
 	if strings.Contains(f.screen, "%s") {
 		f.screen = fmt.Sprintf(f.screen, "1")
 	}

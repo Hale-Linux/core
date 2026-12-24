@@ -92,6 +92,9 @@ type Program struct {
 	ProgressOption string
 	// Merge puts errors and output into one text, as in a terminal.
 	Merge bool
+	// Input is what it reads from its standard input. Unlike an argument, nobody else
+	// on the computer sees it.
+	Input string
 	// Limits are properties of the unit it runs in, such as MemoryMax=2G.
 	Limits []string
 }

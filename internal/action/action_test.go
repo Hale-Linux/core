@@ -108,6 +108,13 @@ func TestEveryAction(t *testing.T) {
 		{kde, "power_profile", args{"profile": "power-saver"}, nil, "Güç tasarrufu açıldı", "", "", true},
 		{kde, "theme_apply", args{"scheme": "Breeze Dark"}, nil, "Görünüm değişti: BreezeDark", "", "", true},
 		{kde, "theme_apply", args{"scheme": "gece"}, nil, "Gece görünümüne geçildi", "", "", true},
+		{kde, "design_show", nil, nil, "", "", `{"choices"`, false},
+		{kde, "design_palette", args{"file": "/home/deniz/Resimler/masa üstü.png"}, nil, "", "", "masa üstü.png", false},
+		{kde, "design_apply", args{"design": `{"terminal": {"size": 12}, "strip": {"position": "top"}, "colors": {"night": {"accent": "#c9a06b"}}}`}, nil,
+			"Renkler, çizgi ve terminal değişti", "", `"notes":[{"tr":"Yazı okunsun diye`, true},
+		{kde, "design_undo", nil, func(f *fake) { f.designs = []string{"{}", `{"strip":1}`} }, "Önceki tasarıma dönüldü", "", `"ok":true`, true},
+		{kde, "design_reset", args{"fields": "strip, colors.night"}, func(f *fake) { f.designs = []string{`{"strip":1}`} }, "Renkler ve çizgi ilk hâline döndü", "", `"ok":true`, true},
+		{kde, "design_reset", args{"confirmed": "yes"}, func(f *fake) { f.designs = []string{`{"strip":1}`} }, "Masaüstü ilk hâline döndü", "", `"ok":true`, true},
 		{kde, "kwin_tile", args{"layout": "side_by_side"}, nil, "Pencereler yan yana dizildi", "", "", false},
 		{kde, "kwin_tile", args{"layout": "left"}, nil, "Pencere sola yaslandı", "", "", false},
 
@@ -175,7 +182,7 @@ func TestEveryAction(t *testing.T) {
 			}
 
 			// Again: there is nothing left to do.
-			if d, p, err := plan(t, f, api.Request{Tool: c.tool, Action: c.action, Args: c.args}, true); err == nil && p.Nothing.Empty() && d.Lane != "snapshots" {
+			if d, p, err := plan(t, f, api.Request{Tool: c.tool, Action: c.action, Args: c.args}, true); err == nil && p.Nothing.Empty() && d.Lane != "snapshots" && !strings.HasPrefix(d.Name, "design_") {
 				t.Error("doing it twice should do nothing the second time")
 			}
 			// And back.
@@ -250,6 +257,9 @@ func TestImpossible(t *testing.T) {
 		{"sys_kde_control", "audio_route", args{"node_id": "999"}, nil, "Hangi ses aygıtı olduğu anlaşılmadı.", "72: WH-1000XM4 (output)"},
 		{"sys_kde_control", "power_profile", args{"profile": "performance"}, nil, "Bu bilgisayarda böyle bir güç kipi yok.", "power-saver"},
 		{"sys_kde_control", "theme_apply", args{"scheme": "Matrix"}, nil, "Bu adda bir görünüm yok.", "BreezeClassic"},
+		{"sys_kde_control", "design_apply", args{"design": `{"strip":{"height":4}}`}, nil, "Tasarımda olmayacak bir şey vardı", `{"field":"strip.height","text":"at least 40","alternative":"40 is quieter"}`},
+		{"sys_kde_control", "design_apply", args{"design": `{"strip":{}}`}, func(f *fake) { f.programs["hale-design"] = broken }, "Masaüstünün tasarımı değiştirilemedi", "panic"},
+		{"sys_kde_control", "design_reset", nil, nil, "Her şey ilk hâline dönmeden önce sana sorulacak", `"confirmed": "yes"`},
 		{"sys_network_security", "sandbox_run", args{"command": "ls", "work_dir": "/etc"}, nil, "Bu klasör kapalı alanda kullanılamaz.", ""},
 	}
 	for _, c := range cases {
@@ -517,7 +527,7 @@ func TestSandboxFolder(t *testing.T) {
 
 // Nobody but root and the person themselves ever runs a program.
 func TestWhoRunsWhat(t *testing.T) {
-	asPerson := []string{"distrobox", "podman", "kscreen-doctor", "pactl", "busctl", "plasma-apply-colorscheme", "bwrap", "systemctl"}
+	asPerson := []string{"hale-design", "distrobox", "podman", "kscreen-doctor", "pactl", "busctl", "plasma-apply-colorscheme", "bwrap", "systemctl"}
 	f := newFake(t)
 	f.boxes = []string{"go"}
 	for _, r := range []api.Request{
@@ -529,6 +539,8 @@ func TestWhoRunsWhat(t *testing.T) {
 		{Tool: "sys_kde_control", Action: "theme_apply", Args: args{"scheme": "BreezeDark"}},
 		{Tool: "sys_kde_control", Action: "theme_apply", Args: args{"scheme": "night"}},
 		{Tool: "sys_kde_control", Action: "kwin_tile", Args: args{"layout": "grid"}},
+		{Tool: "sys_kde_control", Action: "design_show"},
+		{Tool: "sys_kde_control", Action: "design_apply", Args: args{"design": `{"motion":"off"}`}},
 		{Tool: "sys_network_security", Action: "sandbox_run", Args: args{"command": "id"}},
 		{Tool: "sys_systemd_manage", Action: "restart", Args: args{"unit": "plasma-plasmashell"}},
 		{Tool: "sys_package_env", Action: "flatpak_install", Args: args{"app_id": "org.signal.Signal"}},
