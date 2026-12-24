@@ -122,6 +122,18 @@ Going back to an older version of the system (`bootc_rollback`) keeps the people
 döner. Dosyaların, uygulamaların, parolan ve ayarların kalır." / "The system's programs go back to their older
 version. Your files, apps, password and settings stay."
 
+* `haled carry [NAME]` does it, from the `/etc` of the version that runs into that of the version NAME (as ostree
+  calls its folder, `<checksum>.<serial>`) or of all others. The people (root and numbers from 1000 on) come with
+  their passwords, groups and ranges for containers; the older version keeps its own system accounts. From the
+  settings it takes what was changed on this computer, as ostree does on the way to a newer version: `hale/`,
+  `hostname`, `hosts`, `localtime`, `locale.conf`, `vconsole.conf`, `X11/xorg.conf.d`, saved networks,
+  `firewalld/`, `ssh/`, `sudoers` and `sudoers.d`, `crypttab`, `fstab` and the automatic login. Everything else in
+  `/etc` stays as that version had it. When a file is not as expected, nothing is written.
+* `bootc_rollback` does this first. If it fails, no other version is chosen and the answer says so.
+* The entry of an older version in the boot menu finds the same: `hale-carry.service` does it for all versions when
+  the computer goes down, `hale-carry-now.path` right after the accounts or `/etc/hale/policy.json` change.
+  `haled.socket` starts both, no preset is needed.
+
 ### 3.3 System bus
 
 `org.halelinux.System1`, object `/org/halelinux/System1`, interface of the same name.
