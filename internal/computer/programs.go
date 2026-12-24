@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -107,7 +108,12 @@ func (r *Programs) run(ctx context.Context, p action.Program, progress string) (
 		}
 	}
 
-	out, errs := &tail{keep: keepOutput, line: p.Line}, &tail{keep: keepErrors, line: p.Line}
+	line := p.Line
+	if line != nil { // output and errors come at the same time
+		var one sync.Mutex
+		line = func(s string) { one.Lock(); defer one.Unlock(); p.Line(s) }
+	}
+	out, errs := &tail{keep: keepOutput, line: line}, &tail{keep: keepErrors, line: line}
 	cmd.Stdout, cmd.Stderr = out, io.Writer(errs)
 	if p.Merge {
 		cmd.Stderr = out

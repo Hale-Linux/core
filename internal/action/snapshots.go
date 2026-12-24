@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -228,90 +227,16 @@ func pointDiff(_ context.Context, w *World, c Call) (*Plan, error) {
 			stream := filepath.Join(dir, "compare")
 			defer os.Remove(stream)
 			_, err := btrfs(ctx, w, "send", "--quiet", "--no-data", "-f", stream, "-p", filepath.Join(dir, base.ID), filepath.Join(dir, target))
-			out := ""
-			if err == nil {
-				out, err = btrfs(ctx, w, "receive", "--dump", "-f", stream)
+			found := comparison{}
+			if err == nil { // line by line, because this can be very long
+				_, err = w.Programs.Run(ctx, Program{Name: "btrfs", Args: []string{"/usr/bin/btrfs", "receive", "--dump", "-f", stream}, Line: found.read})
 			}
 			if err != nil {
 				return Result{}, failure(err, "Dosyalar karşılaştırılamadı.", "The files could not be compared.")
 			}
-			raw, err := json.Marshal(readDump(out))
+			raw, err := json.Marshal(found.changes())
 			return Result{Output: string(raw)}, err
 		}}, nil
-}
-
-// changes is what is different between two restore points.
-type changes struct {
-	Added   []string `json:"added"`
-	Changed []string `json:"changed"`
-	Deleted []string `json:"deleted"`
-	Moved   []string `json:"moved"`
-	More    int      `json:"not_shown,omitempty"`
-}
-
-var orphan = regexp.MustCompile(`^o\d+-\d+-\d+$`)
-
-// readDump understands the text of "btrfs receive --dump": one change per line,
-// new files first under a temporary name.
-func readDump(out string) changes {
-	c := changes{Added: []string{}, Changed: []string{}, Deleted: []string{}, Moved: []string{}}
-	seen := map[string]bool{}
-	add := func(list *[]string, name string) {
-		if name == "" || seen[name] {
-			return
-		}
-		seen[name] = true
-		if len(*list) >= 100 {
-			c.More++
-			return
-		}
-		*list = append(*list, name)
-	}
-	for line := range strings.Lines(out) {
-		op, rest, ok := strings.Cut(strings.TrimRight(line, "\n"), " ")
-		if !ok {
-			continue
-		}
-		from, args := dumpPath(strings.TrimLeft(rest, " "))
-		temporary := orphan.MatchString(filepath.Base(from))
-		switch op {
-		case "rename":
-			to, _ := dumpPath(strings.TrimPrefix(args, "dest="))
-			switch {
-			case temporary:
-				add(&c.Added, to)
-			case orphan.MatchString(filepath.Base(to)):
-				add(&c.Deleted, from)
-			default:
-				add(&c.Moved, from+" → "+to)
-				seen[to] = true
-			}
-		case "unlink", "rmdir":
-			if !temporary {
-				add(&c.Deleted, from)
-			}
-		case "write", "update_extent", "clone", "truncate":
-			if !temporary {
-				add(&c.Changed, from)
-			}
-		}
-	}
-	return c
-}
-
-// dumpPath takes the path from the start of s. The first part of it is the name
-// of the restore point; blanks inside a path are written with a backslash.
-func dumpPath(s string) (name, rest string) {
-	var b strings.Builder
-	i := 0
-	for ; i < len(s) && s[i] != ' '; i++ {
-		if s[i] == '\\' && i+1 < len(s) {
-			i++
-		}
-		b.WriteByte(s[i])
-	}
-	_, name, _ = strings.Cut(strings.TrimPrefix(b.String(), "./"), "/")
-	return name, strings.TrimLeft(s[i:], " ")
 }
 
 func pointRestore(_ context.Context, w *World, c Call) (*Plan, error) {

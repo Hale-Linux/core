@@ -2,6 +2,7 @@ package action
 
 import (
 	"errors"
+	"fmt"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -60,11 +61,39 @@ func TestTooManyRestorePoints(t *testing.T) {
 	}
 }
 
-func TestReadDump(t *testing.T) {
+func TestCompare(t *testing.T) {
 	f := newFake(t)
+	c := comparison{}
 	out, _ := f.btrfs([]string{"receive", "--dump"})
+	for line := range strings.Lines(out) {
+		c.read(line)
+	}
 	want := changes{Added: []string{"Belgeler/yeni dosya.txt"}, Changed: []string{"notlar.txt"}, Deleted: []string{"eski.txt"}, Moved: []string{"a.txt → b.txt"}}
-	if got := readDump(out); !reflect.DeepEqual(got, want) {
+	if got := c.changes(); !reflect.DeepEqual(got, want) {
 		t.Errorf("got %+v", got)
+	}
+}
+
+// What a person knows comes before what apps keep, and caches are only counted.
+func TestCompareMany(t *testing.T) {
+	c := comparison{}
+	for i := range 5000 {
+		c.read(fmt.Sprintf("rename ./01K/o%d-1-0 dest=./01K/.cache/fish/%d.fish", i, i))
+		c.read(fmt.Sprintf("rename ./01K/o%d-2-0 dest=./01K/.config/app/%d", i, i))
+		c.read(fmt.Sprintf("write ./01K/.config/app/%d offset=0 len=1", i))
+	}
+	for i := range 60 {
+		c.read(fmt.Sprintf("rename ./01K/o%d-3-0 dest=./01K/Resimler/%d.jpg", i, i))
+		for n := range 3 { // one of them in several pieces
+			c.read(fmt.Sprintf("write ./01K/Resimler/%d.jpg offset=%d len=1", i, n))
+		}
+	}
+	got := c.changes()
+	if len(got.Added) != mostNames || got.Added[0] != "Resimler/0.jpg" || got.Added[59] != "Resimler/59.jpg" || got.Added[60] != ".config/app/0" ||
+		len(got.Changed) != 0 || got.More != 5060-mostNames || got.Caches != 5000 {
+		t.Errorf("got %d added, first %q, %d changed, %d more, %d in caches", len(got.Added), got.Added[:min(3, len(got.Added))], len(got.Changed), got.More, got.Caches)
+	}
+	if len(c.seen) > 2*mostNames {
+		t.Errorf("it remembers %d names", len(c.seen))
 	}
 }

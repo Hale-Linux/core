@@ -97,7 +97,13 @@ func (f *fake) Run(ctx context.Context, p Program) (string, error) {
 		f.t.Errorf("unexpected program: %q", p.Args)
 		return "", &ExitError{Code: 127, Text: "not found"}
 	}
-	return run(p.Args[1:])
+	out, err := run(p.Args[1:])
+	if p.Line != nil {
+		for line := range strings.Lines(out) {
+			p.Line(strings.TrimRight(line, "\n"))
+		}
+	}
+	return out, err
 }
 
 func (f *fake) Zone(context.Context) (Zone, error) {
