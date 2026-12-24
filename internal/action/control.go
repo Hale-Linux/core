@@ -43,7 +43,7 @@ func modeChange(_ context.Context, w *World, c Call) (*Plan, error) {
 	if now.Raises(want) {
 		plan.Tier, plan.Always = policy.Critical, true
 	}
-	plan.Do = func(context.Context, func(text.T)) (Result, error) {
+	plan.Do = func(context.Context, Tell) (Result, error) {
 		if err := w.SetMode(want); err != nil {
 			return Result{}, problem("Ayar kaydedilemedi.", "The setting could not be saved.", err.Error())
 		}

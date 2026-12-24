@@ -2,12 +2,15 @@ package engine
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/Hale-Linux/core/internal/api"
+	"github.com/Hale-Linux/core/internal/journal"
 )
 
 // These tests think like somebody who controls a program of the person, such as
@@ -326,5 +329,43 @@ func TestLongOutputKeepsItsEnd(t *testing.T) {
 	s := clip(strings.Repeat("ş", maxOutput) + "end")
 	if len(s) > maxOutput+100 || !strings.HasSuffix(s, "end") || !strings.HasPrefix(s, "[") || strings.ContainsRune(s, '\ufffd') {
 		t.Errorf("got %d bytes, %q…", len(s), s[:40])
+	}
+}
+
+// Being told to follow an event and the end of it come at the same moment, again and
+// again. No event may be left open, neither in memory nor on the disk.
+func TestNoEventStaysOpen(t *testing.T) {
+	b := newBench(t)
+	units := []string{"a", "b", "c", "bluetooth", "nothing-like-this"}
+	b.With(func() { b.Services["a.service"].Active = "inactive" })
+	for i := range 400 {
+		r := service([]string{"stop", "status"}[i%7/6], units[i%len(units)])
+		a, err := b.Submit(t.Context(), Caller{UID: 0, Actor: api.ActorSystem}, r, Wait{Hold: time.Duration(i%40) * 10 * time.Microsecond, Fresh: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if a.Status == api.StatusRunning && r.Action == "stop" {
+			b.event(a.SnapshotID) // it is there by now
+		}
+	}
+	eventually(t, "everything has ended", func() bool {
+		b.Engine.mu.Lock()
+		defer b.Engine.mu.Unlock()
+		return !slices.ContainsFunc(slices.Collect(maps.Values(b.jobs)), func(j *job) bool { return !j.settled() })
+	})
+	book, err := journal.Open(b.dir, 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer book.Close()
+	written := book.List(500, 0, func(journal.Record) bool { return true })
+	events := b.Events(Caller{UID: 0}, 500, 0)
+	if len(events) == 0 || len(events) != len(written) {
+		t.Fatalf("%d events, %d on the disk", len(events), len(written))
+	}
+	for i, e := range events {
+		if e.State == api.StateRunning || e.State != written[i].State || e.Title != written[i].Title {
+			t.Errorf("%+v, on the disk %+v", e, written[i].Event)
+		}
 	}
 }

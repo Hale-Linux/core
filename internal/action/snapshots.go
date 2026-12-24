@@ -153,7 +153,7 @@ func pointCreate(_ context.Context, w *World, c Call) (*Plan, error) {
 		Titles: Titles{text.New("Geri dönüş noktası alınacak", "A restore point will be saved"), text.New("Geri dönüş noktası alınıyor", "Saving a restore point"), text.New("Geri dönüş noktası alındı", "Restore point saved"),
 			text.New("Geri dönüş noktası alınamadı", "The restore point could not be saved"), text.New("Geri dönüş noktası alınmadı", "No restore point was saved")},
 		Rows: []api.Row{row(labelChange, "Ev klasörünün şu anki hâli saklanır.", "Your home folder is kept as it is now.")},
-		Do: func(ctx context.Context, _ func(text.T)) (Result, error) {
+		Do: func(ctx context.Context, _ Tell) (Result, error) {
 			p, err := keep(ctx, w, c.UID, home, w.NewID(), name)
 			if err != nil {
 				return Result{}, failure(err, "Geri dönüş noktası alınamadı.", "The restore point could not be saved.")
@@ -172,7 +172,7 @@ func pointCreate(_ context.Context, w *World, c Call) (*Plan, error) {
 
 func pointList(_ context.Context, w *World, c Call) (*Plan, error) {
 	return &Plan{Titles: looking("Geri dönüş noktalarına bakılacak", "Look at the restore points"), Undo: undoNil,
-		Do: func(context.Context, func(text.T)) (Result, error) {
+		Do: func(context.Context, Tell) (Result, error) {
 			type line struct {
 				ID    string `json:"snapshot_id"`
 				Label string `json:"label"`
@@ -212,7 +212,7 @@ func pointDiff(_ context.Context, w *World, c Call) (*Plan, error) {
 		}
 	}
 	return &Plan{Titles: looking("Değişen dosyalar karşılaştırılacak", "Compare changed files"), Undo: undoNil,
-		Do: func(ctx context.Context, _ func(text.T)) (Result, error) {
+		Do: func(ctx context.Context, _ Tell) (Result, error) {
 			dir := w.pointDir(c.UID)
 			if target == "" { // compare with now: keep the present for as long as it takes
 				target = w.NewID()
@@ -327,7 +327,7 @@ func pointRestore(_ context.Context, w *World, c Call) (*Plan, error) {
 		Undo: api.PendingUndo{Possible: true, Text: text.New("Evet, şimdiki hâli de saklanır.", "Yes, the present state is kept, too.")},
 		Rows: []api.Row{{Label: labelChange, Text: text.New("Ev klasörün %s olan hâline döner.", "Your home folder goes back to how it was %s.").WithT(p.when(w))},
 			row(labelHappens, "Bilgisayarı yeniden başlatınca olur. O zamandan beri yaptığın değişiklikler ev klasöründen kalkar.", "It happens with the next restart. What you changed since then disappears from your home folder.")},
-		Do: func(context.Context, func(text.T)) (Result, error) {
+		Do: func(context.Context, Tell) (Result, error) {
 			kept := w.NewID()
 			dir := w.pointDir(c.UID)
 			raw, err := json.Marshal(point{ID: kept, Label: "", Time: w.Now().UnixMilli()})
@@ -358,7 +358,7 @@ func pointUndoRestore(ctx context.Context, w *World, c Call) (*Plan, error) {
 		return &Plan{Undo: undoNo, Titles: Titles{text.New("Ev klasörü geri dönmeyecek", "The home folder will not go back"), text.New("Geri dönüş iptal ediliyor", "Cancelling"), text.New("Ev klasörünün geri dönüşü iptal edildi", "The home folder stays as it is"),
 			text.New("Geri dönüş iptal edilemedi", "Going back could not be cancelled"), text.New("Geri dönüş iptal edilmedi", "Going back was not cancelled")},
 			Rows: []api.Row{row(labelChange, "Ev klasörün şimdiki hâliyle kalır.", "Your home folder stays as it is now.")},
-			Do: func(context.Context, func(text.T)) (Result, error) {
+			Do: func(context.Context, Tell) (Result, error) {
 				err := errors.Join(atomicfile.Remove(file), atomicfile.Remove(folder+".json"))
 				if err != nil {
 					return Result{}, problem("Geri dönüş iptal edilemedi.", "Going back could not be cancelled.", err.Error())
@@ -377,7 +377,7 @@ func pointDelete(_ context.Context, w *World, c Call) (*Plan, error) {
 	return &Plan{Undo: undoNo, Titles: Titles{text.New("Geri dönüş noktası silinecek", "The restore point will be deleted"), text.New("Geri dönüş noktası siliniyor", "Deleting the restore point"), text.New("Geri dönüş noktası silindi", "The restore point was deleted"),
 		text.New("Geri dönüş noktası silinemedi", "The restore point could not be deleted"), text.New("Geri dönüş noktası silinmedi", "The restore point was not deleted")},
 		Rows: []api.Row{{Label: labelChange, Text: text.New("Ev klasörünün %s olan hâline artık dönülemez.", "Your home folder can no longer go back to how it was %s.").WithT(p.when(w))}},
-		Do: func(ctx context.Context, _ func(text.T)) (Result, error) {
+		Do: func(ctx context.Context, _ Tell) (Result, error) {
 			if err := drop(ctx, w, c.UID, p.ID); err != nil {
 				return Result{}, problem("Geri dönüş noktası silinemedi.", "The restore point could not be deleted.", err.Error())
 			}

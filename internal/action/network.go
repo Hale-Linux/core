@@ -129,7 +129,7 @@ func (w *World) allowed(z Zone) []string {
 
 func networkAudit(_ context.Context, w *World, c Call) (*Plan, error) {
 	return &Plan{Titles: looking("Ağdan görünenlere bakılacak", "Look at what is reachable from the network"), Undo: undoNil,
-		Do: func(ctx context.Context, _ func(text.T)) (Result, error) {
+		Do: func(ctx context.Context, _ Tell) (Result, error) {
 			all, err := listeners(ctx, w, c.Admin)
 			if err != nil {
 				return Result{}, problem("Açık portlar okunamadı.", "The open ports cannot be read.", err.Error())
@@ -205,7 +205,7 @@ func portOpen(ctx context.Context, w *World, c Call) (*Plan, error) {
 		plan.Tier = policy.Critical
 		plan.Rows = append(plan.Rows, api.Row{Label: labelCare, Text: text.New("Tek seferde %d port açılıyor.", "This opens %d ports at once.").With(b - a + 1)})
 	}
-	plan.Do = func(ctx context.Context, _ func(text.T)) (Result, error) {
+	plan.Do = func(ctx context.Context, _ Tell) (Result, error) {
 		return changePort(ctx, w, zone.Name, p, true)
 	}
 	return plan, nil
@@ -217,7 +217,7 @@ func portClose(ctx context.Context, w *World, c Call) (*Plan, error) {
 		text.New("%s portu kapatıldı", "Port %s is closed"), text.New("%s portu kapatılamadı", "Port %s could not be closed"), text.New("%s portu kapatılmadı", "Port %s was not closed")}.of(portName(p)),
 		Rows: []api.Row{{Label: labelChange, Text: text.New("Güvenlik duvarındaki istisna kaldırılır.", "The exception in the firewall is removed."), Code: p},
 			row(labelHappens, "Başka bilgisayarlar bu porttan artık bağlanamaz.", "Other computers can no longer connect through it.")},
-		Do: func(ctx context.Context, _ func(text.T)) (Result, error) {
+		Do: func(ctx context.Context, _ Tell) (Result, error) {
 			return changePort(ctx, w, zoneName, p, false)
 		}}, nil
 }
@@ -306,7 +306,7 @@ func sandboxRun(_ context.Context, w *World, c Call) (*Plan, error) {
 		Titles: Titles{text.New("Kapalı alanda bir komut denenecek", "A command will be tried in a sandbox"), text.New("Kapalı alanda bir komut deneniyor", "Trying a command in a sandbox"),
 			text.New("Kapalı alanda bir komut denendi", "A command was tried in a sandbox"), text.New("Kapalı alanda denenen komut hata verdi", "A command failed in the sandbox"),
 			text.New("Komut denenmedi", "The command was not tried")},
-		Do: func(ctx context.Context, _ func(text.T)) (Result, error) {
+		Do: func(ctx context.Context, _ Tell) (Result, error) {
 			out, err := w.Programs.Run(ctx, Program{As: c.UID, Name: "sandbox", Args: args, Merge: true, Limits: []string{"MemoryMax=4G", "TasksMax=1024"}})
 			if err != nil {
 				return Result{}, commandFailed(err, out)

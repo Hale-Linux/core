@@ -307,6 +307,68 @@ func TestResultWaitsForWhoAsksAgain(t *testing.T) {
 	same(t, b.Done(), []string{"restart bluetooth.service"})
 }
 
+// Whoever is told to wait has something to follow from that moment on, and it comes
+// to an end whatever happens.
+func TestAnswerBeforeThePlan(t *testing.T) {
+	upgrade := api.Request{Tool: "sys_package_env", Action: "bootc_upgrade"}
+	soon := Wait{Hold: 20 * time.Millisecond, Fresh: true, Asked: true}
+	begin := func(newer string) (*bench, string) {
+		t.Helper()
+		b := newBench(t)
+		b.Newer, b.Server = newer, make(chan struct{})
+		a, err := b.Submit(t.Context(), person, upgrade, soon)
+		if err != nil || a.Status != api.StatusRunning {
+			t.Fatalf("got %+v, %v", a, err)
+		}
+		if e := b.event(a.SnapshotID); e.State != api.StateRunning || e.Title.TR != "Yeni sürüm aranıyor" || e.Undo != api.UndoNo {
+			t.Errorf("got %+v", e)
+		}
+		return b, a.SnapshotID
+	}
+
+	b, id := begin("45.1")
+	close(b.Server)
+	eventually(t, "it ends", func() bool { return b.event(id).State != api.StateRunning })
+	if e := b.event(id); e.State != api.StateDone || e.Title.TR != "Yeni sürüm arandı" || e.Detail.TR != "Sistem güncel, sürüm 45.1." || e.Undo != api.UndoNo {
+		t.Errorf("nothing to do: %+v", e)
+	}
+	// Whoever asks once more means it. Only an answer that nobody has got waits.
+	if a := b.send(person, upgrade); a.Status != api.StatusOK || a.SnapshotID != id {
+		t.Errorf("got %+v", a)
+	}
+	if a := b.send(person, upgrade); a.Status != api.StatusOK || a.SnapshotID != "" {
+		t.Errorf("got %+v", a)
+	}
+
+	b, id = begin("45.2")
+	if err := b.Cancel(person, id); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "it is called off", func() bool { return b.event(id).State != api.StateRunning })
+	if e := b.event(id); e.State != api.StateFailed || e.Title.TR != "Yeni sürüm aranamadı" || e.Detail.TR != "Vazgeçildi." {
+		t.Errorf("called off: %+v", e)
+	}
+	b.With(func() { b.Newer = "" }) // the server is gone
+	if a := b.retry(person, id); a.Status != api.StatusFailed {
+		t.Errorf("got %+v", a)
+	}
+
+	b, id = begin("45.2")
+	close(b.Server)
+	eventually(t, "the person is asked", func() bool { return b.event(id).State == api.StateWaiting })
+	p := b.Pending(person)[0]
+	if e := b.event(id); p.ID != id || e.Title.TR != "Sistem güncellenecek" {
+		t.Errorf("got %+v, %+v", p, e)
+	}
+	if err := b.Refuse(id); err != nil {
+		t.Fatal(err)
+	}
+	if e := b.event(id); e.State != api.StateRefused || e.Title.TR != "Sistem güncellenmedi" {
+		t.Errorf("got %+v", e)
+	}
+	same(t, b.Done(), nil)
+}
+
 func TestRootIsNotAsked(t *testing.T) {
 	b := newBench(t)
 	root := Caller{UID: 0, Actor: api.ActorSystem}

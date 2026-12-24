@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -111,7 +112,7 @@ func TestClient(t *testing.T) {
 		t.Fatalf("got %+v, %v; done: %q", event, err, computer.Done())
 	}
 	wait("PendingChanged 0")
-	if events, err := c.Events(ctx, 5, 0); err != nil || len(events) != 1 || events[0] != event {
+	if events, err := c.Events(ctx, 5, 0); err != nil || !reflect.DeepEqual(events, []api.Event{event}) {
 		t.Errorf("events: %+v, %v", events, err)
 	}
 	if events, err := c.Events(ctx, 5, event.Time); err != nil || len(events) != 0 {
@@ -204,5 +205,21 @@ func TestAnswersThatMakeNoSense(t *testing.T) {
 	}
 	if _, err := c.Mode(t.Context()); err == nil || !strings.Contains(err.Error(), "odd") {
 		t.Errorf("got %v", err)
+	}
+}
+
+// Looking for a new version often takes longer than anybody gets to wait on the bus.
+// There is something to follow all the same, and it tells that nothing was to be done.
+func TestSlowServer(t *testing.T) {
+	bus := bustest.New(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	c := system.New(bus.Connect())
+	_, computer := haled(t, bus.Connect())
+	computer.With(func() { computer.Newer, computer.Server = "45.1", make(chan struct{}) })
+	time.AfterFunc(3500*time.Millisecond, func() { close(computer.Server) })
+	event, err := c.Finish(ctx, api.Request{Tool: "sys_package_env", Action: "bootc_upgrade"})
+	if err != nil || event.ID == "" || event.State != api.StateDone || event.Title.TR != "Yeni sürüm arandı" || event.Detail.TR != "Sistem güncel, sürüm 45.1." {
+		t.Errorf("got %+v, %v", event, err)
 	}
 }

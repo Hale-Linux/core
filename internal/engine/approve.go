@@ -10,6 +10,7 @@ import (
 
 	"github.com/Hale-Linux/core/internal/action"
 	"github.com/Hale-Linux/core/internal/api"
+	"github.com/Hale-Linux/core/internal/journal"
 	"github.com/Hale-Linux/core/internal/policy"
 	"github.com/Hale-Linux/core/internal/text"
 )
@@ -26,17 +27,15 @@ func (e *Engine) ask(ctx context.Context, j *job, plan *action.Plan, verdict pol
 	}
 	now := e.world.Now()
 	p := pendingOf(j, plan, verdict, now.UnixMilli(), now.Add(e.Times.Expire).UnixMilli())
-	e.mu.Lock()
-	if j.settled() {
-		e.mu.Unlock()
+	if !e.write(j, func(r *journal.Record) bool {
+		j.waiting, j.yes = &p, make(chan bool, 1)
+		r.State, r.Title, r.Detail = api.StateWaiting, plan.Titles.Will, text.New("Onayını bekliyor.", "Waiting for you.")
+		j.expiry = time.AfterFunc(e.Times.Expire, func() { e.withdraw(j, errExpired) })
+		return true
+	}) {
 		return false
 	}
-	j.waiting, j.yes = &p, make(chan bool, 1)
-	j.rec.State, j.rec.Title, j.rec.Detail = api.StateWaiting, plan.Titles.Will, text.New("Onayını bekliyor.", "Waiting for you.")
-	rec := j.rec
-	j.expiry = time.AfterFunc(e.Times.Expire, func() { e.withdraw(j, errExpired) })
-	e.mu.Unlock()
-	e.record(rec)
+	close(j.asked)
 	e.Announce()
 	if j.by.Direct {
 		e.show(false)

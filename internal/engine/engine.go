@@ -62,6 +62,7 @@ type Times struct {
 	Hold    time.Duration // how long an answer may take before "not yet" is one
 	Expire  time.Duration // how long a question stays open
 	Keep    time.Duration // how long a result waits for somebody who asks again
+	Look    time.Duration // the same for what was only read, which grows old
 	Cool    time.Duration // how long a refused request is not asked again
 	Plan    time.Duration // how long working something out may take
 	Tired   time.Duration // the time in which too many refusals count
@@ -106,7 +107,7 @@ func New(w *action.World, j *journal.Journal, s Seats, out Listener, log *slog.L
 	a := w.Policy.Approval
 	e := &Engine{world: w, journal: j, policy: w.Policy, seats: s, out: out, log: log,
 		Times: Times{Hold: time.Duration(a.HoldSeconds) * time.Second, Expire: time.Duration(a.ExpiresSeconds) * time.Second, Keep: 10 * time.Minute,
-			Cool: time.Minute, Plan: 90 * time.Second, Tired: 10 * time.Minute, Recheck: 20 * time.Second},
+			Look: 30 * time.Second, Cool: time.Minute, Plan: 90 * time.Second, Tired: 10 * time.Minute, Recheck: 20 * time.Second},
 		jobs: map[string]*job{}, refused: map[string]time.Time{}, noes: map[uint32][]time.Time{},
 		changes: map[uint32][]time.Time{}, barred: map[string]time.Time{}, lanes: map[string]chan struct{}{}}
 	w.SetMode = e.applyMode
@@ -129,7 +130,10 @@ type Wait struct {
 	Hold time.Duration // how long an answer may take before "not yet" is one
 	// Fresh wants the thing done once more. Otherwise a caller who asks again in
 	// the same words is told the result of the last time, if nobody has heard it.
+	// What only reads has no event to follow, so there this makes no difference.
 	Fresh bool
+	// Asked is for a caller who wants to know at once that the person is asked.
+	Asked bool
 }
 
 // Submit performs a request and waits for the result as long as w says. A request
@@ -160,7 +164,7 @@ func (e *Engine) submit(ctx context.Context, by Caller, req api.Request, w Wait,
 	if by.Direct && e.isWaiting(j) {
 		e.show(false)
 	}
-	return e.wait(ctx, j, w.Hold), nil
+	return e.wait(ctx, j, w), nil
 }
 
 // keyOf is the same for the same request of the same person.
@@ -180,7 +184,7 @@ func (e *Engine) start(by Caller, def *action.Def, req api.Request, reason strin
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.tidy()
-	if j := e.jobs[key]; j != nil && !(fresh && j.settled()) {
+	if j := e.jobs[key]; j != nil && !(fresh && j.settled() && !e.reads(j)) {
 		return j, api.Answer{}
 	}
 	mine := 0
@@ -192,7 +196,8 @@ func (e *Engine) start(by Caller, def *action.Def, req api.Request, reason strin
 	if mine >= maxJobs {
 		return nil, denied(tooMany)
 	}
-	j := &job{id: id.New(), key: key, by: by, def: def, req: req, undoes: from.undoes, reason: reason, done: make(chan struct{})}
+	j := &job{id: id.New(), key: key, by: by, def: def, req: req, undoes: from.undoes, reason: reason,
+		done: make(chan struct{}), asked: make(chan struct{})}
 	j.rec = journal.Record{Request: &req, Undoes: from.undoes, Event: api.Event{ID: j.id, Time: e.world.Now().UnixMilli(), Actor: by.Actor, UID: by.UID,
 		Tool: def.Tool, Action: def.Name, Undo: api.UndoNo, Reason: reason}}
 	var ctx context.Context
@@ -207,7 +212,11 @@ func (e *Engine) start(by Caller, def *action.Def, req api.Request, reason strin
 func (e *Engine) tidy() {
 	now := time.Now()
 	for key, j := range e.jobs {
-		if j.settled() && now.Sub(j.at) > e.Times.Keep {
+		keep := e.Times.Keep
+		if e.reads(j) {
+			keep = e.Times.Look
+		}
+		if j.settled() && now.Sub(j.at) > keep {
 			delete(e.jobs, key)
 		}
 	}
@@ -244,18 +253,27 @@ func (e *Engine) isSettled(j *job) bool {
 	return j.settled()
 }
 
-// wait returns the answer of a job, or how it stands when hold is over.
-func (e *Engine) wait(ctx context.Context, j *job, hold time.Duration) api.Answer {
-	timer := time.NewTimer(hold)
+// wait returns the answer of a job, or how it stands when it is time to say so.
+func (e *Engine) wait(ctx context.Context, j *job, w Wait) api.Answer {
+	timer := time.NewTimer(w.Hold)
 	defer timer.Stop()
+	asked := j.asked
+	e.mu.Lock()
+	if !w.Asked || j.approved { // approved: now the result is what counts
+		asked = nil
+	}
+	e.mu.Unlock()
 	select {
 	case <-j.done:
+	case <-asked:
 	case <-timer.C:
+		e.begun(j)
 	case <-ctx.Done():
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if !j.settled() {
+		j.told = true
 		a := api.Answer{Status: api.StatusRunning, Ring: j.ring, SnapshotID: j.id}
 		if j.waiting != nil {
 			a.Status, a.Reason = api.StatusPending, "The person has not decided yet. Nothing was done."
@@ -284,7 +302,7 @@ func (e *Engine) Undo(ctx context.Context, by Caller, event string, w Wait) (api
 	if rec.Undo != api.UndoYes {
 		// Whoever asked for this a moment ago may only want to hear how it went.
 		if j := e.unheard(by, req, from); j != nil && !w.Fresh {
-			return e.wait(ctx, j, w.Hold), nil
+			return e.wait(ctx, j, w), nil
 		}
 		return denied(notUndoable), nil
 	}

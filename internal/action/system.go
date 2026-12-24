@@ -20,7 +20,9 @@ var digestArg = Arg{Name: "digest", Required: true, Check: digest}
 // The system itself is one image that is replaced as a whole.
 var system = []*Def{
 	{Tool: toolPackages, Name: "bootc_status", Tier: policy.Read, Plan: imageStatus},
-	{Tool: toolPackages, Name: "bootc_upgrade", Tier: policy.System, Lane: "image", Limit: 2 * time.Hour, Plan: imageUpgrade},
+	{Tool: toolPackages, Name: "bootc_upgrade", Tier: policy.System, Lane: "image", Limit: 2 * time.Hour, Plan: imageUpgrade,
+		Before: Titles{Doing: text.New("Yeni sürüm aranıyor", "Looking for a new version"), Done: text.New("Yeni sürüm arandı", "Looked for a new version"),
+			Failed: text.New("Yeni sürüm aranamadı", "Could not look for a new version"), Refused: upgradeTitles.Refused}},
 	{Tool: toolPackages, Name: "bootc_rollback", Tier: policy.System, Lane: "image", Limit: 5 * time.Minute, Plan: imageRollback},
 	{Tool: toolPackages, Name: "bootc_undo_upgrade", Tier: policy.System, Internal: true, Lane: "image", Limit: 5 * time.Minute, Args: []Arg{digestArg}, Plan: imageUndoUpgrade},
 	{Tool: toolPackages, Name: "bootc_undo_rollback", Tier: policy.System, Internal: true, Lane: "image", Limit: 5 * time.Minute, Args: []Arg{digestArg}, Plan: imageUndoRollback},
@@ -119,7 +121,7 @@ func (i *images) json() string {
 
 func imageStatus(ctx context.Context, w *World, _ Call) (*Plan, error) {
 	return &Plan{Titles: looking("Sistem sürümüne bakılacak", "Look at the system version"), Undo: undoNil,
-		Do: func(ctx context.Context, _ func(text.T)) (Result, error) {
+		Do: func(ctx context.Context, _ Tell) (Result, error) {
 			i, err := readImages(ctx, w)
 			if err != nil {
 				return Result{}, err
@@ -160,7 +162,7 @@ func imageUpgrade(ctx context.Context, w *World, c Call) (*Plan, error) {
 		row(labelHappens, "Arka planda indirilir, bilgisayarı yeniden başlatınca geçer. Dosyaların ve uygulamaların aynı kalır.",
 			"It is downloaded in the background and starts with the next restart. Your files and apps stay as they are."),
 	}
-	plan.Do = func(ctx context.Context, _ func(text.T)) (Result, error) {
+	plan.Do = func(ctx context.Context, _ Tell) (Result, error) {
 		if _, err := w.Programs.Run(ctx, Program{Name: "bootc-upgrade", Limits: quietly(c.UID), Args: []string{"/usr/bin/bootc", "upgrade", "--quiet"}}); err != nil {
 			return Result{}, failure(err, "Sistem güncellenemedi, şimdiki sürüm aynen duruyor.", "The system was not updated. The current version is untouched.")
 		}
@@ -229,7 +231,7 @@ func imageRollback(ctx context.Context, w *World, _ Call) (*Plan, error) {
 	if i.Next != nil {
 		plan.Rows = append(plan.Rows, row(labelCare, "Hazır bekleyen güncelleme iptal olur.", "The update that is waiting is dropped."))
 	}
-	plan.Do = func(ctx context.Context, _ func(text.T)) (Result, error) {
+	plan.Do = func(ctx context.Context, _ Tell) (Result, error) {
 		return swapImages(ctx, w, true, text.New("Bilgisayarı yeniden başlatınca sürüm %s geçer.", "Version %s starts with the next restart.").With(i.Previous.label()),
 			back(toolPackages, "bootc_undo_rollback", map[string]string{"digest": i.Running.Digest}))
 	}
@@ -265,7 +267,7 @@ func imageUndoUpgrade(ctx context.Context, w *World, c Call) (*Plan, error) {
 				text.New("Bekleyen güncelleme iptal edildi", "The waiting update was dropped"), text.New("Bekleyen güncelleme iptal edilemedi", "The waiting update could not be dropped"),
 				text.New("Bekleyen güncelleme iptal edilmedi", "The waiting update was not dropped")},
 			Rows: []api.Row{{Label: labelChange, Text: text.New("Sürüm %s açılmaz, bilgisayar %s ile devam eder.", "Version %s will not start, the computer stays with %s.").With(i.Next.label(), i.Running.label())}},
-			Do: func(ctx context.Context, _ func(text.T)) (Result, error) {
+			Do: func(ctx context.Context, _ Tell) (Result, error) {
 				_, err := w.Programs.Run(ctx, Program{Name: "drop-update", Args: []string{"/usr/bin/rpm-ostree", "cleanup", "--pending"}})
 				var now *images
 				if err == nil {
@@ -307,7 +309,7 @@ func imageUndoRollback(ctx context.Context, w *World, c Call) (*Plan, error) {
 		Titles: Titles{text.New("Sürüm %s kullanılacak", "Version %s will be used"), text.New("Sürüm %s hazırlanıyor", "Preparing version %s"),
 			text.New("Sürüm %s seçildi", "Version %s was chosen"), text.New("Sürüm %s seçilemedi", "Version %s could not be chosen"), text.New("Sürüm %s seçilmedi", "Version %s was not chosen")}.of(text.Same(target.label())),
 		Rows: []api.Row{row(labelHappens, "Bilgisayarı yeniden başlatınca geçer.", "It starts with the next restart.")},
-		Do: func(ctx context.Context, _ func(text.T)) (Result, error) {
+		Do: func(ctx context.Context, _ Tell) (Result, error) {
 			return swapImages(ctx, w, !stays, text.New("Bilgisayarı yeniden başlatınca sürüm %s açılır.", "Version %s starts with the next restart.").With(target.label()), nil)
 		}}, nil
 }

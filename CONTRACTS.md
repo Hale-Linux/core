@@ -117,8 +117,12 @@ one that is younger than a week.
 * `Execute(s request) → s`, `Retry(s event) → s`: the request and answer of 3.1, for programs of Hale
 * signals `EventsChanged()`, `PendingChanged(u count)`, `ModeChanged(s)`
 
-`Execute`, `Undo`, `Retry` and `SetMode` answer after 3 s at the latest; with `running` or
-`pending_approval` the event `snapshot_id` tells how it goes on. `Cancel` also stops what is running.
+`Execute`, `Undo`, `Retry` and `SetMode` answer as soon as it is done or the person is asked, after 3 s at
+the latest. With `running` or `pending_approval` the event `snapshot_id` tells how it goes on. It is there
+from that moment on, also while haled is still finding out what there is to do, and it comes to an end also
+when there was nothing to do. Only actions of the tier `read` have no event: send the same request again
+until the answer is there. `Cancel` also stops what is running.
+
 `ShowApproval` opens the screen, or fails with `Unknown` when nothing waits. haled leaves when it has had
 nothing to do for some minutes and comes back with the next call: keep the match rules, not its
 unique name. Errors: `org.halelinux.System1.Error.` + `Unknown | NotAllowed | Invalid | Failed`.
@@ -130,7 +134,7 @@ unique name. Errors: `org.halelinux.System1.Error.` + `Unknown | NotAllowed | In
  "undo": "yes | no | done", "reason": "…"}
 ```
 
-`undo` is empty where taking back makes no sense, such as for something that was refused.
+`undo` is `no` where taking back is impossible or makes no sense, such as for something that was refused.
 
 ### 3.4 Approval socket
 

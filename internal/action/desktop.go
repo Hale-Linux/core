@@ -52,7 +52,7 @@ func powerProfile(ctx context.Context, w *World, c Call) (*Plan, error) {
 	if !contains(choices, want) {
 		return nil, problem("Bu bilgisayarda böyle bir güç kipi yok.", "This computer does not have this power mode.", "modes: "+strings.Join(choices, ", "))
 	}
-	plan.Do = func(ctx context.Context, _ func(text.T)) (Result, error) {
+	plan.Do = func(ctx context.Context, _ Tell) (Result, error) {
 		if err := w.Power.SetProfile(ctx, want); err != nil {
 			return Result{}, problem("Güç ayarı değiştirilemedi.", "The power mode could not be changed.", err.Error())
 		}
@@ -124,7 +124,7 @@ func arrangeWindows(_ context.Context, w *World, c Call) (*Plan, error) {
 		Titles: Titles{Will: text.New("Pencereler dizilecek", "Windows will be arranged"), Doing: text.New("Pencereler diziliyor", "Arranging windows"), Done: l.name,
 			Failed: text.New("Pencereler dizilemedi", "The windows could not be arranged"), Refused: text.New("Pencereler dizilmedi", "The windows were not arranged")},
 		Rows: []api.Row{row(labelChange, "Açık pencerelerin yeri ve boyutu değişir.", "Open windows move and change their size.")},
-		Do: func(ctx context.Context, _ func(text.T)) (Result, error) {
+		Do: func(ctx context.Context, _ Tell) (Result, error) {
 			var err error
 			if l.shortcut != "" {
 				_, err = sessionCall(ctx, w, c.UID, "call", "org.kde.kglobalaccel", "/component/kwin", "org.kde.kglobalaccel.Component", "invokeShortcut", "s", l.shortcut)

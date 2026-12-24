@@ -83,7 +83,7 @@ func serviceStatus(ctx context.Context, w *World, c Call) (*Plan, error) {
 		return nil, err
 	}
 	return &Plan{Titles: looking("Bir hizmete bakılacak", "Look at a service"), Undo: undoNil,
-		Do: func(context.Context, func(text.T)) (Result, error) {
+		Do: func(context.Context, Tell) (Result, error) {
 			return Result{Output: describe(u, own)}, nil
 		}}, nil
 }
@@ -129,7 +129,7 @@ func serviceLogs(ctx context.Context, w *World, c Call) (*Plan, error) {
 	}
 	// The logs of the system mention other people, too.
 	return &Plan{Titles: looking("Bir hizmetin kayıtları okunacak", "Read the logs of a service"), Undo: undoNil, Admin: !own,
-		Do: func(ctx context.Context, _ func(text.T)) (Result, error) {
+		Do: func(ctx context.Context, _ Tell) (Result, error) {
 			out, err := logs(ctx, w, c.UID, u.ID, own, lines)
 			if err != nil {
 				return Result{}, problem("Kayıtlar okunamadı.", "The logs could not be read.", err.Error())
@@ -210,7 +210,7 @@ func serviceChange(verb string) func(context.Context, *World, Call) (*Plan, erro
 		if u.Template && !u.Running() && (verb == "start" || verb == "enable") {
 			plan.Tier = policy.Critical
 		}
-		plan.Do = func(ctx context.Context, _ func(text.T)) (Result, error) {
+		plan.Do = func(ctx context.Context, _ Tell) (Result, error) {
 			return changeService(ctx, w, c, u, own, verb)
 		}
 		return plan, nil

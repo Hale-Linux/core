@@ -21,7 +21,7 @@ var interfaceXML string
 
 // busWait is how calls on the bus wait. Whoever calls has a window or a line in a
 // terminal that wants to say something soon, and follows the event afterwards.
-var busWait = engine.Wait{Hold: 3 * time.Second, Fresh: true}
+var busWait = engine.Wait{Hold: 3 * time.Second, Fresh: true, Asked: true}
 
 // Bus is the object on the system bus.
 type Bus struct {

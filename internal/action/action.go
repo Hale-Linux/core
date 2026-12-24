@@ -34,7 +34,10 @@ type Def struct {
 	Lane string
 	// Limit is how long it may take; 0 means a minute.
 	Limit time.Duration
-	Plan  func(context.Context, *World, Call) (*Plan, error)
+	// Before says what an action is about while its plan is being made, where that
+	// can take longer than somebody wants to look at nothing.
+	Before Titles
+	Plan   func(context.Context, *World, Call) (*Plan, error)
 }
 
 // Arg is one argument of an action.
@@ -77,8 +80,19 @@ type Plan struct {
 	// Always asks the person, whatever the mode is.
 	Always bool
 	// Do carries it out and checks the result.
-	Do func(ctx context.Context, say func(text.T)) (Result, error)
+	Do func(ctx context.Context, tell Tell) (Result, error)
 }
+
+// Tell says how it goes on while something is being done.
+type Tell func(News)
+
+// News is what there is to say.
+type News struct {
+	Detail text.T
+}
+
+// Say tells something in words.
+func (t Tell) Say(tr, en string) { t(News{Detail: text.New(tr, en)}) }
 
 // Result is what came out.
 type Result struct {
@@ -103,6 +117,18 @@ func (p *Problem) Error() string {
 
 func problem(tr, en, output string) *Problem {
 	return &Problem{Text: text.New(tr, en), Output: output}
+}
+
+// unknown is what there is to say about an action before its plan is made.
+var unknown = Titles{Doing: text.New("Ne yapılacağına bakılıyor", "Finding out what has to be done"), Done: text.New("Yapılacak bir şey yoktu", "There was nothing to do"),
+	Failed: text.New("İstenen şey yapılamadı", "What was asked for could not be done"), Refused: text.New("İstenen şey yapılmadı", "What was asked for was not done")}
+
+// TitlesBefore is what there is to say about an action before its plan is made.
+func (d *Def) TitlesBefore() Titles {
+	if d.Before.Doing.Empty() {
+		return unknown
+	}
+	return d.Before
 }
 
 // TierOf is how much a plan touches. A setting on this computer can change the

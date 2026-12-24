@@ -101,7 +101,7 @@ func soundRoute(ctx context.Context, w *World, c Call) (*Plan, error) {
 		plan.Nothing = text.New("Zaten seçili.", "It is already chosen.")
 		return plan, nil
 	}
-	plan.Do = func(ctx context.Context, _ func(text.T)) (Result, error) {
+	plan.Do = func(ctx context.Context, _ Tell) (Result, error) {
 		_, err := pactl(ctx, w, c.UID, set, target.Name)
 		var after string
 		if err == nil {
@@ -180,7 +180,7 @@ func themeApply(ctx context.Context, w *World, c Call) (*Plan, error) {
 		plan.Nothing = text.New("Zaten bu görünümde.", "It already looks like this.")
 		return plan, nil
 	}
-	plan.Do = func(ctx context.Context, _ func(text.T)) (Result, error) {
+	plan.Do = func(ctx context.Context, _ Tell) (Result, error) {
 		_, err := w.Programs.Run(ctx, Program{As: c.UID, Name: "look", Args: []string{"/usr/bin/plasma-apply-colorscheme", name}})
 		if err == nil {
 			var after string
@@ -218,7 +218,7 @@ func moodApply(ctx context.Context, w *World, c Call, mood string) (*Plan, error
 		plan.Nothing = text.New("Zaten bu görünümde.", "It already looks like this.")
 		return plan, nil
 	}
-	plan.Do = func(ctx context.Context, _ func(text.T)) (Result, error) {
+	plan.Do = func(ctx context.Context, _ Tell) (Result, error) {
 		_, err := sessionCall(ctx, w, c.UID, append(append([]string{"call"}, target...), "SetMood", "s", mood)...)
 		if err == nil {
 			var after string

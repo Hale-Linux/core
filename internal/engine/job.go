@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"runtime/debug"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -26,7 +27,12 @@ type job struct {
 	undoes string
 	reason string
 	done   chan struct{} // closed when settled
+	asked  chan struct{} // closed when the person is asked
 	stop   context.CancelCauseFunc
+
+	// book is held while the event is changed and written down, so that a later
+	// line about it never comes before an earlier one. It is taken before Engine.mu.
+	book sync.Mutex
 
 	// guarded by Engine.mu
 	rec      journal.Record
@@ -37,9 +43,13 @@ type job struct {
 	expiry   *time.Timer
 	yes      chan bool // buffered; the person's decision
 	approved bool
+	told     bool // somebody was told that it takes longer
 	answer   api.Answer
 	at       time.Time // settled
 }
+
+// reads reports whether an action only looks. It has no event.
+func (e *Engine) reads(j *job) bool { return j.def.TierOf(e.policy, orEmpty(j.plan)) == policy.Read }
 
 func (j *job) settled() bool { return !j.at.IsZero() }
 
@@ -50,7 +60,7 @@ type outcome struct {
 	result action.Result
 	output string
 	reason string // for the assistant
-	silent bool   // nothing was done and nobody needs to read about it
+	silent bool   // nothing was done, and nobody needs to read about it who was not told to
 }
 
 // Why a job was stopped from outside.
@@ -209,13 +219,12 @@ func (e *Engine) decide(j *job, plan *action.Plan) (policy.Verdict, text.T) {
 
 // carryOut does what was planned, one job at a time in each lane.
 func (e *Engine) carryOut(ctx context.Context, j *job) {
-	read := j.def.TierOf(e.policy, j.plan) == policy.Read
+	read := e.reads(j)
 	if !read {
-		e.mu.Lock()
-		j.rec.State, j.rec.Title, j.rec.Detail = api.StateRunning, j.plan.Titles.Doing, text.T{}
-		rec := j.rec
-		e.mu.Unlock()
-		e.record(rec)
+		e.write(j, func(r *journal.Record) bool {
+			r.State, r.Title, r.Detail = api.StateRunning, j.plan.Titles.Doing, text.T{}
+			return true
+		})
 	}
 	leave, ok := e.enter(ctx, j)
 	if !ok {
@@ -229,16 +238,10 @@ func (e *Engine) carryOut(ctx context.Context, j *job) {
 	}
 	doing, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
-	result, err := j.plan.Do(doing, func(s text.T) {
-		if read {
-			return
+	result, err := j.plan.Do(doing, func(n action.News) {
+		if !read {
+			e.note(j, n)
 		}
-		e.mu.Lock()
-		j.rec.Detail = s
-		rec := j.rec
-		e.mu.Unlock()
-		e.journal.Note(rec)
-		e.changed()
 	})
 	if err != nil {
 		o := e.failed(doing, err)
@@ -247,6 +250,51 @@ func (e *Engine) carryOut(ctx context.Context, j *job) {
 		return
 	}
 	e.settle(j, outcome{state: api.StateDone, detail: result.Detail, output: result.Output, result: result, silent: read})
+}
+
+// write changes the event of a job and writes it down, unless the job has ended or
+// change says no. It reports whether it did.
+func (e *Engine) write(j *job, change func(*journal.Record) bool) bool {
+	j.book.Lock()
+	defer j.book.Unlock()
+	rec, ok := e.alter(j, change)
+	if ok {
+		e.record(rec)
+	}
+	return ok
+}
+
+// alter changes the event of a job that has not ended. The caller holds its book.
+func (e *Engine) alter(j *job, change func(*journal.Record) bool) (journal.Record, bool) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	ok := !j.settled() && change(&j.rec)
+	return j.rec, ok
+}
+
+// begun gives a job an event while its plan is still being made, because somebody
+// is about to be told to follow it.
+func (e *Engine) begun(j *job) {
+	e.write(j, func(r *journal.Record) bool {
+		if e.reads(j) || r.State != "" {
+			return false
+		}
+		r.State, r.Title = api.StateRunning, j.def.TitlesBefore().Doing
+		return true
+	})
+}
+
+// note tells how a job goes on, without writing it down.
+func (e *Engine) note(j *job, n action.News) {
+	j.book.Lock()
+	defer j.book.Unlock()
+	if rec, ok := e.alter(j, func(r *journal.Record) bool {
+		r.Detail = n.Detail
+		return true
+	}); ok {
+		e.journal.Note(rec)
+		e.changed()
+	}
 }
 
 // enter waits for the turn of a job in its lane.
@@ -297,16 +345,32 @@ func (e *Engine) withdraw(j *job, cause error) bool {
 	return e.end(j, outcome{state: api.StateRefused, detail: detailOf(cause)}, true)
 }
 
-// end writes the event down, marks an event that was undone and lets everybody
-// who waits know.
+// end closes a job and lets everybody who waits know.
 func (e *Engine) end(j *job, o outcome, onlyWaiting bool) bool {
+	ended, wasWaiting := e.close(j, o, onlyWaiting)
+	if !ended {
+		return false
+	}
+	close(j.done)
+	j.stop(nil)
+	if wasWaiting {
+		e.Announce()
+	}
+	e.pending.Done()
+	return true
+}
+
+// close settles a job, writes its event down and marks the one that was undone.
+func (e *Engine) close(j *job, o outcome, onlyWaiting bool) (ended, wasWaiting bool) {
+	j.book.Lock()
+	defer j.book.Unlock()
 	e.mu.Lock()
 	if j.settled() || onlyWaiting && j.waiting == nil {
 		e.mu.Unlock()
-		return false
+		return false, false
 	}
 	j.at = time.Now()
-	wasWaiting := j.waiting != nil
+	wasWaiting = j.waiting != nil
 	j.waiting = nil
 	if j.expiry != nil {
 		j.expiry.Stop()
@@ -317,9 +381,14 @@ func (e *Engine) end(j *job, o outcome, onlyWaiting bool) bool {
 		j.answer.Reason = o.detail.EN
 	}
 	rec := j.rec
-	if j.plan != nil && !o.silent {
+	// An event that was begun has to end, also when nothing came of it.
+	write := rec.State != "" || j.plan != nil && !o.silent
+	if write {
 		rec.State, rec.Detail = o.state, o.detail
-		titles := j.plan.Titles
+		titles := j.def.TitlesBefore()
+		if j.plan != nil {
+			titles = j.plan.Titles
+		}
 		switch o.state {
 		case api.StateDone:
 			rec.Title = titles.Done
@@ -340,28 +409,23 @@ func (e *Engine) end(j *job, o outcome, onlyWaiting bool) bool {
 		j.answer.SnapshotID, j.answer.UndoAvailable = j.id, rec.Undo == api.UndoYes
 	}
 	j.rec = rec
-	if j.def.TierOf(e.policy, orEmpty(j.plan)) == policy.Read && e.jobs[j.key] == j {
-		delete(e.jobs, j.key) // what was read a while ago is of no use later
+	if e.reads(j) && !j.told && e.jobs[j.key] == j {
+		delete(e.jobs, j.key) // nobody comes back for it
 	}
 	e.mu.Unlock()
 
 	// First on the disk, then to whoever waits.
-	if j.plan != nil && !o.silent {
+	if write {
 		e.record(rec)
-		if o.state == api.StateDone && j.undoes != "" {
-			if old, ok := e.journal.Get(j.undoes); ok {
-				old.State, old.Undo = api.StateUndone, api.UndoDone
-				e.record(old)
-			}
+	}
+	// Somebody else may have taken it back already: then it is undone all the same.
+	if o.state == api.StateDone && j.undoes != "" {
+		if old, ok := e.journal.Get(j.undoes); ok {
+			old.State, old.Undo = api.StateUndone, api.UndoDone
+			e.record(old)
 		}
 	}
-	close(j.done)
-	j.stop(nil)
-	if wasWaiting {
-		e.Announce()
-	}
-	e.pending.Done()
-	return true
+	return true, wasWaiting
 }
 
 func orEmpty(p *action.Plan) *action.Plan {

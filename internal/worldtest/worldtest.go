@@ -4,6 +4,7 @@ package worldtest
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
@@ -34,7 +35,12 @@ type Computer struct {
 	Screen   map[uint32]bool // locked
 	Boom     bool            // the next look at a service crashes
 	Gate     chan struct{}   // changes of services wait for it when set
-	changes  []string
+	// Newer is the version of the system that the update server has; without it there
+	// is no server and no bootc. Looking there waits for Server when that is set.
+	Newer   string
+	Server  chan struct{}
+	next    string // the version that starts next
+	changes []string
 }
 
 // New returns a computer with a few services.
@@ -92,15 +98,8 @@ func (c *Computer) Similar(context.Context, string) []string { return nil }
 
 // Change implements action.Units.
 func (c *Computer) Change(ctx context.Context, verb, name string) error {
-	c.Mu.Lock()
-	gate := c.Gate
-	c.Mu.Unlock()
-	if gate != nil {
-		select {
-		case <-gate:
-		case <-ctx.Done():
-			return ctx.Err()
-		}
+	if err := c.wait(ctx, func() chan struct{} { return c.Gate }); err != nil {
+		return err
 	}
 	c.did(verb + " " + name)
 	c.With(func() {
@@ -118,9 +117,56 @@ func (c *Computer) Change(ctx context.Context, verb, name string) error {
 	return nil
 }
 
+// wait returns when a gate opens, at once when there is none.
+func (c *Computer) wait(ctx context.Context, which func() chan struct{}) error {
+	c.Mu.Lock()
+	gate := which()
+	c.Mu.Unlock()
+	if gate == nil {
+		return nil
+	}
+	select {
+	case <-gate:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// bootc is as much of the program as an update needs.
+func (c *Computer) bootc(ctx context.Context, p action.Program) (string, error) {
+	c.Mu.Lock()
+	newer, next := c.Newer, c.next
+	c.Mu.Unlock()
+	switch {
+	case newer == "":
+		return "", errors.New("there is no " + p.Args[0])
+	case p.Args[1] == "status":
+		image := func(version string) map[string]any {
+			if version == "" {
+				return nil
+			}
+			return map[string]any{"image": map[string]any{"image": "ghcr.io/hale-linux/hale:45"}, "version": version, "imageDigest": "sha256:" + version}
+		}
+		status := map[string]any{"booted": map[string]any{"image": image("45.1"), "cachedUpdate": image(newer)}}
+		if next != "" {
+			status["staged"] = map[string]any{"image": image(next)}
+		}
+		out, err := json.Marshal(map[string]any{"status": status})
+		return string(out), err
+	case slices.Contains(p.Args, "--check"):
+		return "", c.wait(ctx, func() chan struct{} { return c.Server })
+	}
+	c.did("upgrade " + newer)
+	c.With(func() { c.next = newer })
+	return "", nil
+}
+
 // Run implements action.Programs. Only a few programs exist here.
-func (c *Computer) Run(_ context.Context, p action.Program) (string, error) {
+func (c *Computer) Run(ctx context.Context, p action.Program) (string, error) {
 	switch p.Args[0] {
+	case "/usr/bin/bootc":
+		return c.bootc(ctx, p)
 	case "/usr/bin/ss", "/usr/bin/journalctl":
 		return "", nil
 	case "/usr/bin/systemctl":

@@ -170,7 +170,7 @@ func (c *Client) Watch(ctx context.Context, heard func(name string, count uint32
 }
 
 // Finish asks for an action and waits until it has come to its end. When there
-// was nothing to do, or it was refused at once, the event has no id.
+// was nothing to do, or it was refused at once, the event may have no id.
 func (c *Client) Finish(ctx context.Context, req api.Request) (api.Event, error) {
 	a, err := c.Execute(ctx, req)
 	if err != nil {

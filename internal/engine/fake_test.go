@@ -74,42 +74,43 @@ func service(action, unit string) api.Request {
 	return api.Request{Tool: "sys_systemd_manage", Action: action, Args: map[string]string{"unit": unit}}
 }
 
+// patient waits long enough for everything here on a busy computer. Whoever stops
+// waiting earlier gets an event to follow, which not every test wants.
+var patient = Wait{Hold: 20 * time.Second, Asked: true}
+
 // send asks for something until there is a decision, as the assistant does.
 func (b *bench) send(by Caller, r api.Request) api.Answer {
 	b.t.Helper()
-	return b.until(func() (api.Answer, error) { return b.Submit(b.t.Context(), by, r, Wait{Hold: b.Times.Hold}) })
+	return b.said(b.Submit(b.t.Context(), by, r, patient))
 }
 
-func (b *bench) until(ask func() (api.Answer, error)) api.Answer {
+// said returns an answer or that the person is asked.
+func (b *bench) said(a api.Answer, err error) api.Answer {
 	b.t.Helper()
-	for range 100 {
-		a, err := ask()
-		if err != nil {
-			b.t.Fatal(err)
-		}
-		if a.Status != api.StatusRunning {
-			return a
-		}
+	if err != nil {
+		b.t.Fatal(err)
 	}
-	b.t.Fatal("this takes too long")
-	return api.Answer{}
+	if a.Status == api.StatusRunning {
+		b.t.Fatal("this takes too long")
+	}
+	return a
 }
 
 func (b *bench) mode(by Caller, mode string) api.Answer {
 	b.t.Helper()
-	return b.until(func() (api.Answer, error) { return b.SetMode(b.t.Context(), by, mode, Wait{Hold: b.Times.Hold}) })
+	return b.said(b.SetMode(b.t.Context(), by, mode, patient))
 }
 
 func (b *bench) undo(by Caller, event string) api.Answer {
 	b.t.Helper()
-	return b.until(func() (api.Answer, error) { return b.Undo(b.t.Context(), by, event, Wait{Hold: b.Times.Hold}) })
+	return b.said(b.Undo(b.t.Context(), by, event, patient))
 }
 
 func (b *bench) retry(by Caller, event string) api.Answer {
 	b.t.Helper()
-	return b.until(func() (api.Answer, error) {
-		return b.Retry(b.t.Context(), by, event, Wait{Hold: b.Times.Hold, Fresh: true})
-	})
+	again := patient
+	again.Fresh = true
+	return b.said(b.Retry(b.t.Context(), by, event, again))
 }
 
 func (b *bench) shown() int {

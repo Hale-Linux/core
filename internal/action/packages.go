@@ -143,13 +143,13 @@ func appInstall(_ context.Context, w *World, c Call) (*Plan, error) {
 		plan.Nothing = text.New("Zaten kurulu.", "It is already installed.")
 		return plan, nil
 	}
-	plan.Do = func(ctx context.Context, say func(text.T)) (Result, error) {
-		say(text.New("İndiriliyor.", "Downloading."))
+	plan.Do = func(ctx context.Context, tell Tell) (Result, error) {
+		tell.Say("İndiriliyor.", "Downloading.")
 		_, err := w.Programs.Run(ctx, Program{Name: "flatpak-install", Limits: quietly(c.UID), Line: func(line string) {
 			if strings.HasPrefix(line, "Installing ") && !strings.Contains(line, id) {
-				say(text.New("Gerekli parçalar indiriliyor.", "Downloading what it needs."))
+				tell.Say("Gerekli parçalar indiriliyor.", "Downloading what it needs.")
 			} else if strings.HasPrefix(line, "Installing ") {
-				say(text.New("Uygulamanın kendisi indiriliyor.", "Downloading the app itself."))
+				tell.Say("Uygulamanın kendisi indiriliyor.", "Downloading the app itself.")
 			}
 		}, Args: []string{"/usr/bin/flatpak", "install", "--system", "--app", "--noninteractive", "--assumeyes", w.Policy.Apps.Remote, id}})
 		if err == nil && !w.installed(id) {
@@ -177,7 +177,7 @@ func appRemove(_ context.Context, w *World, c Call) (*Plan, error) {
 		plan.Nothing = text.New("Zaten kurulu değil.", "It is not installed anyway.")
 		return plan, nil
 	}
-	plan.Do = func(ctx context.Context, _ func(text.T)) (Result, error) {
+	plan.Do = func(ctx context.Context, _ Tell) (Result, error) {
 		_, err := w.Programs.Run(ctx, Program{Name: "flatpak-remove",
 			Args: []string{"/usr/bin/flatpak", "uninstall", "--system", "--app", "--noninteractive", "--assumeyes", id}})
 		if err == nil && w.installed(id) {
@@ -227,16 +227,16 @@ func boxCreate(ctx context.Context, w *World, c Call) (*Plan, error) {
 		plan.Nothing = text.New("Bu ortam zaten kurulu.", "This workspace is already there.")
 		return plan, nil
 	}
-	plan.Do = func(ctx context.Context, say func(text.T)) (Result, error) {
+	plan.Do = func(ctx context.Context, tell Tell) (Result, error) {
 		args := []string{"/usr/bin/distrobox", "create", "--yes", "--no-entry", "--name", name, "--image", image}
 		if extra := w.Policy.BoxPackages[template]; extra != "" {
 			args = append(args, "--additional-packages", extra)
 		}
-		say(text.New("İndiriliyor.", "Downloading."))
+		tell.Say("İndiriliyor.", "Downloading.")
 		_, err := w.Programs.Run(ctx, Program{As: c.UID, Name: "distrobox-create", Args: args})
 		if err == nil {
 			// The first visit installs the tools.
-			say(text.New("Araçlar kuruluyor.", "Installing the tools."))
+			tell.Say("Araçlar kuruluyor.", "Installing the tools.")
 			_, err = w.Programs.Run(ctx, Program{As: c.UID, Name: "distrobox-setup", Args: []string{"/usr/bin/distrobox", "enter", "--no-tty", "--name", name, "--", "true"}})
 		}
 		if err != nil {
@@ -269,7 +269,7 @@ func boxRun(ctx context.Context, w *World, c Call) (*Plan, error) {
 		Rows: []api.Row{
 			{Label: labelCommand, Text: text.New("Senin yetkinle çalışır, dosyalarına ulaşabilir.", "It runs as you and can reach your files."), Code: text.Code(cmd, 1500)},
 		},
-		Do: func(ctx context.Context, _ func(text.T)) (Result, error) {
+		Do: func(ctx context.Context, _ Tell) (Result, error) {
 			out, err := w.Programs.Run(ctx, Program{As: c.UID, Name: "distrobox-exec", Merge: true,
 				Args: []string{"/usr/bin/distrobox", "enter", "--no-tty", "--name", name, "--", "/bin/sh", "-c", cmd}})
 			if err != nil {
@@ -304,7 +304,7 @@ func boxRemove(ctx context.Context, w *World, c Call) (*Plan, error) {
 		plan.Nothing = text.New("Zaten yok.", "It is not there anyway.")
 		return plan, nil
 	}
-	plan.Do = func(ctx context.Context, _ func(text.T)) (Result, error) {
+	plan.Do = func(ctx context.Context, _ Tell) (Result, error) {
 		if _, err := w.Programs.Run(ctx, Program{As: c.UID, Name: "distrobox-remove", Args: []string{"/usr/bin/distrobox", "rm", "--force", name}}); err != nil {
 			return Result{}, failure(err, "Çalışma ortamı kaldırılamadı.", "The workspace could not be removed.")
 		}

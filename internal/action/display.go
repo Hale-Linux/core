@@ -178,7 +178,7 @@ func displaySet(ctx context.Context, w *World, c Call) (*Plan, error) {
 		plan.Nothing = text.New("Zaten bu ayarda.", "It is already set like this.")
 		return plan, nil
 	}
-	plan.Do = func(ctx context.Context, _ func(text.T)) (Result, error) {
+	plan.Do = func(ctx context.Context, _ Tell) (Result, error) {
 		out, err := w.Programs.Run(ctx, Program{As: c.UID, Name: "display", Args: args, Merge: true})
 		if err != nil {
 			return Result{}, problem("Ekran ayarlanamadı.", "The display could not be adjusted.", err.Error())
