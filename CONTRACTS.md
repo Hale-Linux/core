@@ -433,6 +433,12 @@ and go back at any time. `hale-design` (repository `design`, `/usr/bin/hale-desi
   `{"ok": true, "changed": ["colors.night.accent"], "notes": [{tr,en}], "id": "…"}` or `{"ok": false, "errors": [{"field", "text"}]}`.
   `--dry-run` only checks. `show` prints choices and result, `undo [ID]`, `reset [FIELD…]`, `history`, `save NAME`, `load NAME`, `list`,
   `palette PICTURE` prints the main colours of a picture with their share and place.
+* **Protected parts** can look different but cannot go away, whatever is asked: the ring and the field (also with a strip on top, compact or
+  floating), the way to the assistant (its key and the side panel), the stream with its take-back, network, sound, battery and notifications, the way to the settings,
+  the word that says what the assistant is doing, and the way back to the default. The schema has no field that hides them. Limits keep them usable: strip at least 40 px high
+  and 0.35 opaque with its words readable, text scale 0.8 to 2, pointer at least 16 px. A key may change, never end up empty: the field and the panel always keep one, and
+  `Meta+Alt+Backspace` resets the design and belongs to nobody else. When somebody asks to remove a protected part, the answer says in one sentence why not and what can be
+  done instead (smaller, quieter, another place). When a protected part is missing at login because a layout is broken, the desktop puts it back; other widgets stay.
 * The approval screen, the lock and the login never take anything from here: they must look the same for everybody, so that nobody can imitate them.
 * `hale-design` writes `$XDG_CONFIG_HOME/hale/look.json`, the finished values for both moods with the names of `tokens.json`. `hale-session` passes it on as
   property `Look` s, with change signal; it is empty without a design. The desktop takes its colours, sizes and the strip from there, live.
