@@ -217,6 +217,9 @@ func (m *Real) put(path string, body object) {
 		m.t.Fatal(err)
 	}
 	req.Header.Set("Content-Type", "application/json")
+	if key, err := os.ReadFile(filepath.Join(filepath.Dir(m.Address()), "token")); err == nil {
+		req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(string(key)))
+	}
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		m.t.Fatal(err)

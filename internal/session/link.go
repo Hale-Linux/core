@@ -21,7 +21,7 @@ import (
 
 // Place is where the assistant lives on this computer, and how to get it going.
 type Place struct {
-	Address string // the file with its address, there while it answers
+	Address string // the file with its address, there while it answers; its key lies next to it
 	Setup   string // the program that sets it up, there when it is installed
 	// Settings are the files that are written when it is set up. Without the first
 	// one it is not.
@@ -141,7 +141,7 @@ func (k *link) run(ctx context.Context) {
 	for tries := 0; ctx.Err() == nil; {
 		address, err := memo.Address(k.place.Address)
 		if err == nil {
-			c := memo.New(address)
+			c := memo.New(address, memo.KeyFile(k.place.Address))
 			err = c.Follow(ctx, func(a memo.Activity) {
 				tries = 0
 				k.set(c)

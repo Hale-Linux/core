@@ -1,6 +1,8 @@
 package memotest
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -33,6 +35,9 @@ type Memo struct {
 	Sent []string
 	// Refuse makes it forget its chats.
 	Refuse bool
+	// Old makes it one from before there were keys. Otherwise it writes a new one
+	// whenever it wakes, before its address, and answers nobody without it.
+	Old bool
 }
 
 // NewMemo returns an assistant that sleeps. address is the file where it says
@@ -62,13 +67,34 @@ func (m *Memo) Wake() {
 	if m.server != nil {
 		return
 	}
-	m.server = httptest.NewServer(mux)
 	if err := os.MkdirAll(filepath.Dir(m.address), 0o700); err != nil {
 		m.t.Error(err)
 	}
+	var handler http.Handler = mux
+	if !m.Old {
+		key := m.newKey()
+		handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Header.Get("Authorization") != "Bearer "+key {
+				http.Error(w, "unauthorized", http.StatusUnauthorized)
+				return
+			}
+			mux.ServeHTTP(w, r)
+		})
+	}
+	m.server = httptest.NewServer(handler)
 	if err := os.WriteFile(m.address, []byte(m.server.URL+"\n"), 0o600); err != nil {
 		m.t.Error(err)
 	}
+}
+
+func (m *Memo) newKey() string {
+	raw := make([]byte, 32)
+	_, _ = rand.Read(raw)
+	key := hex.EncodeToString(raw)
+	if err := os.WriteFile(filepath.Join(filepath.Dir(m.address), "token"), []byte(key+"\n"), 0o600); err != nil {
+		m.t.Error(err)
+	}
+	return key
 }
 
 // Sleep stops it. polite takes the address away first, as a real end does.

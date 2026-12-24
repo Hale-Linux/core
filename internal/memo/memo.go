@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,12 +15,14 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 )
 
 const (
 	maxAddress = 200
+	keyLength  = 64      // hexadecimal digits
 	maxLine    = 4 << 20 // one event; an answer comes in one piece at the end
 	maxReply   = 1 << 20
 )
@@ -46,16 +49,36 @@ func Address(file string) (string, error) {
 	return "http://" + at.String(), nil
 }
 
+// KeyFile is where the key to the assistant lies: next to its address.
+func KeyFile(address string) string { return filepath.Join(filepath.Dir(address), "token") }
+
+// key reads the key. The assistant makes a new one whenever it starts; one from
+// before there were keys has none and does not ask for it either.
+func key(file string) string {
+	f, err := os.Open(file)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	raw, err := io.ReadAll(io.LimitReader(f, maxAddress))
+	k := strings.TrimSpace(string(raw))
+	if _, bad := hex.DecodeString(k); err != nil || bad != nil || len(k) != keyLength {
+		return ""
+	}
+	return k
+}
+
 // Client calls the assistant at one address.
 type Client struct {
-	base string
-	http *http.Client
+	base    string
+	keyFile string
+	http    *http.Client
 }
 
 // New returns a client. It keeps no idle connections, so that it costs nothing
 // while nothing happens.
-func New(base string) *Client {
-	return &Client{base: base, http: &http.Client{
+func New(base, keyFile string) *Client {
+	return &Client{base: base, keyFile: keyFile, http: &http.Client{
 		Transport:     &http.Transport{DialContext: dial, DisableKeepAlives: true, DisableCompression: true, ResponseHeaderTimeout: silence},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("the assistant does not redirect") },
 	}}
@@ -70,13 +93,29 @@ type StatusError struct {
 func (e *StatusError) Error() string { return fmt.Sprintf("the assistant says %d: %s", e.Code, e.Text) }
 
 func (c *Client) do(ctx context.Context, method, path string, body any) (*http.Response, error) {
-	var content io.Reader
+	var raw []byte
 	if body != nil {
-		raw, err := json.Marshal(body)
-		if err != nil {
+		var err error
+		if raw, err = json.Marshal(body); err != nil {
 			return nil, err
 		}
-		content = bytes.NewReader(raw)
+	}
+	k := key(c.keyFile)
+	resp, err := c.once(ctx, method, path, raw, k)
+	var no *StatusError
+	if errors.As(err, &no) && no.Code == http.StatusUnauthorized {
+		// It may have started anew between the two: then there is another key.
+		if newer := key(c.keyFile); newer != k {
+			return c.once(ctx, method, path, raw, newer)
+		}
+	}
+	return resp, err
+}
+
+func (c *Client) once(ctx context.Context, method, path string, body []byte, key string) (*http.Response, error) {
+	var content io.Reader
+	if body != nil {
+		content = bytes.NewReader(body)
 	}
 	req, err := http.NewRequestWithContext(ctx, method, c.base+path, content)
 	if err != nil {
@@ -84,6 +123,9 @@ func (c *Client) do(ctx context.Context, method, path string, body any) (*http.R
 	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
+	}
+	if key != "" {
+		req.Header.Set("Authorization", "Bearer "+key)
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {

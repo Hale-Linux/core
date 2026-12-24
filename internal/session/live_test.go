@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -79,6 +80,27 @@ func TestRequest(t *testing.T) {
 	r.end(r.ask("gerçekten"))
 	if want := []string{"chat1: wifi sürekli kopuyor, bak bakalım", "chat1: emin misin", "chat1: gerçekten", "chat2: gerçekten"}; !slices.Equal(r.memo.Sent, want) || r.woken != 1 {
 		t.Errorf("Memo was woken %d times and heard %q", r.woken, r.memo.Sent)
+	}
+}
+
+// Memo from before there were keys works as well, and one that starts anew has
+// another key.
+func TestMemoWithAndWithoutKeys(t *testing.T) {
+	r := setUp(t)
+	r.memo.Play = func(turn *memotest.Turn) { turn.Final("Tamam.") }
+	for _, old := range []bool{false, false, true, false} {
+		r.memo.Old = old
+		if now := r.end(r.ask("saat kaç")); now.State != "done" || now.Answer != "Tamam." {
+			t.Errorf("old %t: %+v", old, now)
+		}
+		r.memo.Sleep(true)
+		r.soon("it sleeps", func() bool { return !r.View().Ready })
+		if old {
+			continue
+		}
+		if err := os.Remove(filepath.Join(r.home, "run", "memo", "token")); err != nil {
+			t.Errorf("it had no key: %v", err)
+		}
 	}
 }
 

@@ -38,6 +38,59 @@ func TestAddress(t *testing.T) {
 	}
 }
 
+// The key is read for every request, and once more when it is refused: it is a new
+// one whenever the assistant starts. Without the file nothing is sent.
+func TestKey(t *testing.T) {
+	first, second := strings.Repeat("a1", 32), strings.Repeat("b2", 32)
+	file := KeyFile(filepath.Join(t.TempDir(), "address"))
+	write := func(s string) {
+		if err := os.WriteFile(file, []byte(s), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var heard []string
+	asks, meanwhile := "", func() {}
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		heard = append(heard, r.Header.Get("Authorization")+" "+string(raw))
+		if asks != "" && r.Header.Get("Authorization") != "Bearer "+asks {
+			meanwhile()
+			http.Error(w, "no key", http.StatusUnauthorized)
+			return
+		}
+		fmt.Fprint(w, `{"id":"1"}`)
+	}))
+	defer s.Close()
+	c := New(s.URL, file)
+	try := func(name string, works bool, want ...string) {
+		t.Helper()
+		heard = nil
+		_, err := c.NewChat(t.Context())
+		for i := range want {
+			want[i] = strings.TrimSpace(want[i]) + ` {"activate":false}`
+			if !strings.HasPrefix(want[i], "Bearer") {
+				want[i] = " " + strings.TrimSpace(want[i])
+			}
+		}
+		if (err == nil) != works || !slices.Equal(heard, want) {
+			t.Errorf("%s: %v, sent %q, want %q", name, err, heard, want)
+		}
+	}
+	try("one without keys", true, "")
+	write(first + "\n")
+	try("one that does not ask for it yet", true, "Bearer "+first)
+	asks = first
+	try("the key", true, "Bearer "+first)
+	asks, meanwhile = second, func() { write(second) }
+	try("it started anew in between", true, "Bearer "+first, "Bearer "+second)
+	asks, meanwhile = strings.Repeat("c3", 32), func() {}
+	try("the wrong key is not tried for ever", false, "Bearer "+second)
+	for _, odd := range []string{"", "short", first + "a1", strings.Repeat("x", 64), first + "\r\nHost: elsewhere"} {
+		write(odd)
+		try("not a key", false, "")
+	}
+}
+
 // diary writes down what a listener hears.
 type diary struct{ lines []string }
 
@@ -87,7 +140,7 @@ func server(t *testing.T, path, body string) *Client {
 		_, _ = io.WriteString(w, body)
 	}))
 	t.Cleanup(s.Close)
-	return New(s.URL)
+	return New(s.URL, "")
 }
 
 func TestSend(t *testing.T) {
@@ -154,7 +207,7 @@ func TestSendStops(t *testing.T) {
 	why := errors.New("the person said stop")
 	ctx, cancel := context.WithCancelCause(t.Context())
 	time.AfterFunc(50*time.Millisecond, func() { cancel(why) })
-	if _, err := New(s.URL).Send(ctx, "c", "m", &diary{}); !errors.Is(err, why) {
+	if _, err := New(s.URL, "").Send(ctx, "c", "m", &diary{}); !errors.Is(err, why) {
 		t.Errorf("got %v", err)
 	}
 	select {
@@ -210,7 +263,7 @@ func TestSendGivesUp(t *testing.T) {
 			<-r.Context().Done()
 		}))
 		d := &diary{}
-		_, err := New(s.URL).Send(t.Context(), "c", "m", d)
+		_, err := New(s.URL, "").Send(t.Context(), "c", "m", d)
 		if !errors.Is(err, ErrSilent) && !strings.Contains(fmt.Sprint(err), "timeout awaiting response headers") {
 			t.Errorf("%s: got %v", name, err)
 		}
