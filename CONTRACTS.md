@@ -397,8 +397,10 @@ dark gets a dark desktop. Missing means `night`.
   which the first start deletes.
 * `setup login --service ID --state DIR` and what it prints: the README of `memo-package`. `DIR` is in `/run`,
   mode 0700. A service with `"during_install": false` is not offered there.
-* `/usr/libexec/hale/hale-memo-update --root DIR` in the new system fetches the newest Memo. It ends with 0
-  when it kept the one of the image; that is no error of the installation.
+* `/usr/libexec/hale/hale-memo-update --root DIR` in the new system fetches a newer Memo when its package was built
+  with an address for one. It ends with 0 when it kept the one of the image; that is no error of the installation.
+  The published images have no such address: there a new Memo comes with a new image, and the engine installs the
+  newest image when there is internet.
 
 ## 6. First start
 
