@@ -26,7 +26,7 @@ var kinds = []kind{
 	{text.New("Hizmetler", "Services"), []string{toolServices + ".start", toolServices + ".stop", toolServices + ".restart", toolServices + ".enable", toolServices + ".disable"}},
 	{text.New("Güvenlik duvarı", "Firewall"), []string{toolNetwork + ".firewall_add_port"}},
 	{text.New("Sistemin sürümü", "The version of the system"), []string{toolPackages + ".bootc_upgrade", toolPackages + ".bootc_rollback"}},
-	{text.New("Geri alınamayan ya da korunan işler", "What cannot be undone or is protected"), []string{toolSnapshots + ".rollback"}},
+	{text.New("Geri alınamayan ya da korunan işler", "What cannot be undone or is protected"), []string{toolSnapshots + ".rollback", toolSnapshots + ".delete"}},
 }
 
 // Verdict is what happens to an action in a mode, whatever its plan says later.

@@ -59,6 +59,8 @@ type Call struct {
 	// Again is set when the same plan is made a second time, right before it is
 	// carried out. What was looked up on the network need not be looked up again.
 	Again bool
+	// Undoes is set when this takes back what the same person asked for before.
+	Undoes bool
 }
 
 // Titles says what an action is about, at every point of its life.
@@ -73,6 +75,9 @@ type Plan struct {
 	Tier policy.Tier
 	// Own is set when only the person's own session is touched, not the system.
 	Own bool
+	// Fresh is set when it takes back something of a moment ago that nothing has
+	// been built on since. Only then is something final not worth a question.
+	Fresh bool
 	// Admin keeps it from people who do not administer the computer.
 	Admin bool
 	// Refuse says why this may not be done at all.
@@ -138,7 +143,7 @@ func (d *Def) TitlesBefore() Titles {
 // usual tier, but nothing makes a protected thing less than critical.
 func (d *Def) TierOf(p *policy.Policy, plan *Plan) policy.Tier {
 	usual := d.Tier
-	if plan.Own && usual == policy.System {
+	if plan.Own && usual == policy.System || plan.Fresh {
 		usual = policy.Session
 	}
 	tier := p.TierOf(d.Tool, d.Name, usual)

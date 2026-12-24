@@ -31,7 +31,7 @@ var snapshots = []*Def{
 	{Tool: toolSnapshots, Name: "diff", Tier: policy.Read, Lane: "snapshots", Limit: 5 * time.Minute,
 		Args: []Arg{whereArg, {Name: "base_id", Required: true, Check: eventID}, {Name: "target_id", Check: eventID}}, Plan: pointDiff},
 	{Tool: toolSnapshots, Name: "rollback", Tier: policy.Critical, Lane: "snapshots", Args: []Arg{whereArg, {Name: "snapshot_id", Required: true, Check: eventID}}, Plan: pointRestore},
-	{Tool: toolSnapshots, Name: "delete", Tier: policy.Session, Internal: true, Lane: "snapshots", Args: []Arg{{Name: "snapshot_id", Required: true, Check: eventID}}, Plan: pointDelete},
+	{Tool: toolSnapshots, Name: "delete", Tier: policy.Critical, Lane: "snapshots", Args: []Arg{whereArg, {Name: "snapshot_id", Required: true, Check: eventID}}, Plan: pointDelete},
 	{Tool: toolSnapshots, Name: "undo_rollback", Tier: policy.Critical, Internal: true, Lane: "snapshots", Args: []Arg{{Name: "snapshot_id", Required: true, Check: eventID}}, Plan: pointUndoRestore},
 }
 
@@ -135,23 +135,24 @@ func drop(ctx context.Context, w *World, uid uint32, id string) error {
 	return atomicfile.Remove(folder + ".json")
 }
 
-// young restore points are never thrown away to make room for new ones, so that
-// making many of them does not get rid of the good ones.
-const young = 7 * 24 * time.Hour
+// room says why there is no place for another restore point. Nobody who asks for a
+// new one may push out an old one with it: making many would destroy the good ones.
+func (w *World) room(uid uint32) error {
+	if have, keep := len(w.points(uid)), w.Policy.Snapshots.Keep; have >= keep {
+		return &Problem{Text: text.New("Geri dönüş noktaları için yer kalmadı, en çok %d tane saklanır. Birini silmeden yenisi alınmaz.",
+			"There is no room for another restore point, %d are kept at most. Delete one before making another.").With(keep),
+			Output: fmt.Sprintf("%d of %d are in use. See list and delete.", have, keep)}
+	}
+	return nil
+}
 
 func pointCreate(_ context.Context, w *World, c Call) (*Plan, error) {
 	home, err := homeOf(w, c)
 	if err != nil {
 		return nil, err
 	}
-	have := w.points(c.UID)
-	var oldest *point
-	if len(have) >= w.Policy.Snapshots.Keep {
-		oldest = &have[0]
-		if w.Now().Sub(time.UnixMilli(oldest.Time)) < young {
-			return nil, problem("Son günlerde çok fazla geri dönüş noktası alındı. Birini silmeden yenisi alınmaz.",
-				"Too many restore points were made in the last days. Delete one before making another.", fmt.Sprintf("%d of %d are in use", len(have), w.Policy.Snapshots.Keep))
-		}
+	if err := w.room(c.UID); err != nil {
+		return nil, err
 	}
 	name := c.Args["label"]
 	return &Plan{Undo: undoYes,
@@ -159,12 +160,12 @@ func pointCreate(_ context.Context, w *World, c Call) (*Plan, error) {
 			text.New("Geri dönüş noktası alınamadı", "The restore point could not be saved"), text.New("Geri dönüş noktası alınmadı", "No restore point was saved")},
 		Rows: []api.Row{row(labelChange, "Ev klasörünün şu anki hâli saklanır.", "Your home folder is kept as it is now.")},
 		Do: func(ctx context.Context, _ Tell) (Result, error) {
+			if err := w.room(c.UID); err != nil { // others were made while this one waited
+				return Result{}, err
+			}
 			p, err := keep(ctx, w, c.UID, home, w.NewID(), name)
 			if err != nil {
 				return Result{}, failure(err, "Geri dönüş noktası alınamadı.", "The restore point could not be saved.")
-			}
-			if oldest != nil {
-				_ = drop(ctx, w, c.UID, oldest.ID) // room can also be made next time
 			}
 			res := Result{Output: "snapshot_id: " + p.ID, Back: back(toolSnapshots, "delete", map[string]string{"snapshot_id": p.ID}),
 				Detail: text.New("Ev klasörünün %s olan hâli saklandı.", "Your home folder was kept as it was on %s.").WithT(p.date(w))}
@@ -261,6 +262,9 @@ func pointRestore(_ context.Context, w *World, c Call) (*Plan, error) {
 		Rows: []api.Row{{Label: labelChange, Text: text.New("Ev klasörün %s olan hâline döner.", "Your home folder goes back to how it was %s.").WithT(p.when(w))},
 			row(labelHappens, "Bilgisayarı yeniden başlatınca olur. O zamandan beri yaptığın değişiklikler ev klasöründen kalkar.", "It happens with the next restart. What you changed since then disappears from your home folder.")},
 		Do: func(context.Context, Tell) (Result, error) {
+			if _, err := w.point(c.UID, p.ID); err != nil { // it was deleted while this waited
+				return Result{}, err
+			}
 			kept := w.NewID()
 			dir := w.pointDir(c.UID)
 			raw, err := json.Marshal(point{ID: kept, Label: "", Time: w.Now().UnixMilli()})
@@ -303,15 +307,42 @@ func pointUndoRestore(ctx context.Context, w *World, c Call) (*Plan, error) {
 	return pointRestore(ctx, w, c)
 }
 
+// fresh is how long a restore point can be taken back without a question.
+const fresh = 10 * time.Minute
+
+// justMade reports whether a restore point was made a moment ago and is the newest
+// one: without it everything is as it was before.
+func (w *World) justMade(uid uint32, p point) bool {
+	all := w.points(uid)
+	age := w.Now().Sub(time.UnixMilli(p.Time))
+	return age >= 0 && age < fresh && all[len(all)-1].ID == p.ID
+}
+
+// needed says why a restore point may not go: the home folder is about to go back
+// to it, or to be kept as it.
+func (w *World) needed(uid uint32, p point) error {
+	folder := filepath.Join(w.pointDir(uid), p.ID)
+	if order, err := restore.Read(w.path(restore.File)); err == nil && (order.From == folder || order.Keep == folder) {
+		return problem("Ev klasörün bir sonraki açılışta bu noktaya dönecek. Önce onu iptal et.", "Your home folder goes back to this point with the next restart. Cancel that first.", p.ID+" is in use")
+	}
+	return nil
+}
+
 func pointDelete(_ context.Context, w *World, c Call) (*Plan, error) {
 	p, err := w.point(c.UID, c.Args["snapshot_id"])
 	if err != nil {
 		return nil, err
 	}
-	return &Plan{Undo: undoNo, Titles: Titles{text.New("Geri dönüş noktası silinecek", "The restore point will be deleted"), text.New("Geri dönüş noktası siliniyor", "Deleting the restore point"), text.New("Geri dönüş noktası silindi", "The restore point was deleted"),
+	if err := w.needed(c.UID, p); err != nil {
+		return nil, err
+	}
+	return &Plan{Undo: undoNo, Fresh: c.Undoes && w.justMade(c.UID, p), Titles: Titles{text.New("Geri dönüş noktası silinecek", "The restore point will be deleted"), text.New("Geri dönüş noktası siliniyor", "Deleting the restore point"), text.New("Geri dönüş noktası silindi", "The restore point was deleted"),
 		text.New("Geri dönüş noktası silinemedi", "The restore point could not be deleted"), text.New("Geri dönüş noktası silinmedi", "The restore point was not deleted")},
-		Rows: []api.Row{{Label: labelChange, Text: text.New("Ev klasörünün %s olan hâline artık dönülemez.", "Your home folder can no longer go back to how it was %s.").WithT(p.when(w))}},
+		Rows: []api.Row{{Label: labelChange, Text: text.New("Ev klasörünün %s olan hâline artık dönülemez.", "Your home folder can no longer go back to how it was %s.").WithT(p.when(w)), Code: text.Code(p.Label, 60)}},
 		Do: func(ctx context.Context, _ Tell) (Result, error) {
+			if err := w.needed(c.UID, p); err != nil { // somebody chose it while this waited
+				return Result{}, err
+			}
 			if err := drop(ctx, w, c.UID, p.ID); err != nil {
 				return Result{}, problem("Geri dönüş noktası silinemedi.", "The restore point could not be deleted.", err.Error())
 			}

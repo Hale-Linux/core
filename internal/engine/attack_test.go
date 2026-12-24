@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 	"sync"
@@ -361,5 +362,65 @@ func TestNoEventStaysOpen(t *testing.T) {
 		if e.State == api.StateRunning || e.State != written[i].State || e.Title != written[i].Title {
 			t.Errorf("%+v, on the disk %+v", e, written[i].Event)
 		}
+	}
+}
+
+// The way back is what a program in the wrong hands would destroy first. Taking a
+// restore point back at once is fine, anything later is asked about.
+func TestTheWayBackStays(t *testing.T) {
+	b := newBench(t)
+	b.Points = true
+	create := api.Request{Tool: "sys_btrfs_snapshot", Action: "create"}
+	mine := b.send(memo, create)
+	if mine.Status != api.StatusOK {
+		t.Fatalf("got %+v", mine)
+	}
+	if a := b.undo(memo, mine.SnapshotID); a.Status != api.StatusOK {
+		t.Errorf("what was made a moment ago can be taken back: %+v", a)
+	}
+	made, deleted := "make a restore point", "delete a restore point"
+	same(t, b.Done(), []string{made, deleted})
+
+	old := b.send(person, create)
+	real := b.world.Now
+	b.world.Now = func() time.Time { return real().Add(11 * time.Minute) }
+	young := b.send(memo, create)
+	for _, by := range []Caller{memo, person} {
+		if a := b.undo(by, old.SnapshotID); a.Status != api.StatusPending {
+			t.Errorf("an old one: %+v", a)
+		}
+	}
+	p := b.Pending(memo)
+	if len(p) != 1 || p[0].Needs != api.NeedsPassword || p[0].Undo.Possible {
+		t.Errorf("got %+v", p)
+	}
+	// Somebody else, and without the detour over the event.
+	if _, err := b.Undo(t.Context(), Caller{UID: ada}, young.SnapshotID, Wait{}); err == nil {
+		t.Error("another person can take it back")
+	}
+	points := b.send(memo, api.Request{Tool: "sys_btrfs_snapshot", Action: "list"})
+	var list []struct {
+		ID string `json:"snapshot_id"`
+	}
+	if err := json.Unmarshal([]byte(points.Output), &list); err != nil || len(list) != 2 {
+		t.Fatalf("got %q, %v", points.Output, err)
+	}
+	if p := b.wants(memo, api.Request{Tool: "sys_btrfs_snapshot", Action: "delete", Args: map[string]string{"snapshot_id": list[0].ID}}); p.Needs != api.NeedsPassword {
+		t.Errorf("got %+v", p)
+	}
+	same(t, b.Done(), []string{made, deleted, made, made})
+
+	// A mode that asks about nothing else is no different.
+	b.approve(b.wants(memo, api.Request{Tool: "sys_btrfs_snapshot", Action: "delete", Args: map[string]string{"snapshot_id": list[0].ID}}))
+	eventually(t, "it is gone", func() bool { return len(b.Done()) == 5 })
+	a := b.mode(person, "autonomous")
+	for _, p := range b.Pending(person) {
+		if p.ID == a.SnapshotID {
+			b.approve(p)
+		}
+	}
+	eventually(t, "it may do more alone", func() bool { return b.Mode() == "autonomous" })
+	if p := b.wants(memo, api.Request{Tool: "sys_btrfs_snapshot", Action: "delete", Args: map[string]string{"snapshot_id": list[1].ID}}); p.Needs != api.NeedsPassword {
+		t.Errorf("got %+v", p)
 	}
 }

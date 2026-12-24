@@ -146,6 +146,7 @@ func (e *Engine) Submit(ctx context.Context, by Caller, req api.Request, w Wait)
 // origin says where a request comes from when it does not come from outside.
 type origin struct {
 	undoes string // the event it takes back
+	own    bool   // that event is one of the same person
 	inside bool   // the engine made it up itself: internal actions are fine
 }
 
@@ -196,7 +197,7 @@ func (e *Engine) start(by Caller, def *action.Def, req api.Request, reason strin
 	if mine >= maxJobs {
 		return nil, denied(tooMany)
 	}
-	j := &job{id: id.New(), key: key, by: by, def: def, req: req, undoes: from.undoes, reason: reason,
+	j := &job{id: id.New(), key: key, by: by, def: def, req: req, undoes: from.undoes, own: from.own, reason: reason,
 		done: make(chan struct{}), asked: make(chan struct{})}
 	j.rec = journal.Record{Request: &req, Undoes: from.undoes, Event: api.Event{ID: j.id, Time: e.world.Now().UnixMilli(), Actor: by.Actor, UID: by.UID,
 		Tool: def.Tool, Action: def.Name, Undo: api.UndoNo, Reason: reason}}
@@ -298,7 +299,7 @@ func (e *Engine) Undo(ctx context.Context, by Caller, event string, w Wait) (api
 	}
 	req := *rec.Back
 	req.Reason = rec.Reason
-	from := origin{undoes: rec.ID, inside: true}
+	from := origin{undoes: rec.ID, own: rec.UID == by.UID, inside: true}
 	if rec.Undo != api.UndoYes {
 		// Whoever asked for this a moment ago may only want to hear how it went.
 		if j := e.unheard(by, req, from); j != nil && !w.Fresh {

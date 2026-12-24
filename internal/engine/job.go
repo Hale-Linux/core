@@ -25,6 +25,7 @@ type job struct {
 	def    *action.Def
 	req    api.Request // as it is performed
 	undoes string
+	own    bool // it takes back something of the same person
 	reason string
 	done   chan struct{} // closed when settled
 	asked  chan struct{} // closed when the person is asked
@@ -190,7 +191,7 @@ func (e *Engine) makePlan(ctx context.Context, j *job, again bool) (*action.Plan
 	}
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
-	return j.def.Plan(ctx, e.world, action.Call{UID: j.by.UID, Admin: e.admin(j.by), Args: j.req.Args, Event: j.id, Again: again})
+	return j.def.Plan(ctx, e.world, action.Call{UID: j.by.UID, Admin: e.admin(j.by), Args: j.req.Args, Event: j.id, Again: again, Undoes: j.own})
 }
 
 func (e *Engine) admin(by Caller) bool { return by.UID == 0 || e.seats.Admin(by.UID) }

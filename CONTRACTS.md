@@ -68,7 +68,7 @@ requests. Also: `GET /v1/health`, `POST /v1/rollback {"snapshot_id"}`,
 
 | tool | action and arguments |
 |---|---|
-| `sys_btrfs_snapshot` | `create` label?, `list`, `diff` base_id target_id?, `rollback` snapshot_id; all: target_subvol? (only `home`, the system has versions instead) |
+| `sys_btrfs_snapshot` | `create` label?, `list`, `diff` base_id target_id?, `rollback` snapshot_id, `delete` snapshot_id; all: target_subvol? (only `home`, the system has versions instead) |
 | `sys_systemd_manage` | `status`, `logs` (lines? up to 500), `start`, `stop`, `restart`, `enable`, `disable`; all: unit (a service, socket, timer or path, of the system or else of the person) |
 | `sys_package_env` | `flatpak_install`, `flatpak_remove` app_id; `distrobox_create` name template (`go`, `rust`, `python-ai`, `node`, `flutter`); `distrobox_exec` name command; `bootc_status`, `bootc_check` (looks for a new version, downloads nothing), `bootc_upgrade`, `bootc_rollback` |
 | `sys_kde_control` | `display_set` output? and mode? (`2560x1440@144`) scale? (0.5 to 4) hdr? vrr? (`never`, `always`, `automatic`); `audio_route` node_id (a device or a part of its name; anything else is answered with the list); `power_profile` profile (`power-saver`, `balanced`, `performance`); `theme_apply` scheme (`night`, `day`, `auto` or a colour scheme); `kwin_tile` layout (`left`, `right`, `top`, `bottom`, the four corners such as `top-left`, `maximize`, `center`, `columns`, `grid`) |
@@ -111,12 +111,11 @@ A restore point is a read-only snapshot of a person's home, taken when the home 
 Going back to one replaces the home at the next start (`hale-restore.service`); the state before that is
 kept as a restore point itself.
 
-* Taking back `create` deletes a restore point, so it asks for the password. Only a point that is younger than
-  ten minutes, was made by a request of the same person and is still the newest one goes without a question.
-* There is room for 10. A point that somebody asks for never pushes out another one: when the store is full
-  the request is refused with a sentence. Only haled's own points make room for each other.
-* A point that a home folder is about to go back to, and the one that will keep the present state, cannot be
-  deleted.
+* `delete` cannot be undone: it is `critical` and asks for the password. So does taking back `create`, except for
+  a point that is younger than ten minutes, was made by a request of the same person and is still the newest.
+* There is room for 10. A new point never pushes out another one: when the store is full, `create` is refused
+  with a sentence until one is deleted.
+* A point that a home folder is about to go back to cannot be deleted.
 
 Going back to an older version of the system (`bootc_rollback`) keeps the people, their passwords, Hale's rules
 (with the mode), the networks and the firewall as they are now. It says so: "Sistem programları eski sürümüne

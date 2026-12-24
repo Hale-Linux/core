@@ -81,6 +81,7 @@ var system = map[string]Phrase{
 	"sys_btrfs_snapshot/list":     p("Geri dönüş noktalarına bakıyor", "Geri dönüş noktalarına baktı", "Looking at restore points", "Looked at restore points"),
 	"sys_btrfs_snapshot/diff":     p("Değişenleri karşılaştırıyor", "Değişenleri karşılaştırdı", "Comparing changes", "Compared changes"),
 	"sys_btrfs_snapshot/rollback": p("Eski hâline getiriyor", "Eski hâline getirdi", "Restoring files", "Restored files"),
+	"sys_btrfs_snapshot/delete":   p("Geri dönüş noktasını siliyor", "Geri dönüş noktasını sildi", "Deleting a restore point", "Deleted a restore point"),
 
 	"sys_kde_control/display_set":   p("Ekranı ayarlıyor", "Ekranı ayarladı", "Adjusting the display", "Adjusted the display"),
 	"sys_kde_control/audio_route":   p("Sesi yönlendiriyor", "Sesi yönlendirdi", "Switching the sound", "Switched the sound"),

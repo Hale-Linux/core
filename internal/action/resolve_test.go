@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -12,9 +13,12 @@ import (
 	"github.com/Hale-Linux/core/internal/words"
 )
 
+// notMemo has what people can ask for and the assistant has no tool for.
+var notMemo = []api.Request{{Tool: "sys_btrfs_snapshot", Action: "delete", Args: args{"snapshot_id": pointID}}}
+
 func TestMemoRequestsAreUnderstood(t *testing.T) {
 	covered := map[string]bool{}
-	for _, m := range memotest.Requests {
+	for _, m := range slices.Concat(memotest.Requests, notMemo) {
 		// The assistant's older and newer versions write the same thing differently.
 		repeated := args{"action": m.Action}
 		for k, v := range m.Args {
@@ -144,7 +148,8 @@ func TestBadRequests(t *testing.T) {
 		{"sys_package_env", "distrobox_remove", args{"name": "a"}},
 		{"sys_btrfs_snapshot", "rollback", args{"snapshot_id": "../../../etc"}},
 		{"sys_btrfs_snapshot", "rollback", nil},
-		{"sys_btrfs_snapshot", "delete", args{"snapshot_id": pointID}},
+		{"sys_btrfs_snapshot", "undo_rollback", args{"snapshot_id": pointID}},
+		{"sys_btrfs_snapshot", "delete", args{"snapshot_id": "../" + pointID}},
 		{"sys_btrfs_snapshot", "create", args{"label": "a\nb"}},
 		{"sys_kde_control", "display_set", args{"output": "DP-1.disable", "scale": "1"}},
 		{"sys_kde_control", "display_set", args{"output": "DP-1"}},

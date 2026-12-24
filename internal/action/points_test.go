@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Hale-Linux/core/internal/api"
+	"github.com/Hale-Linux/core/internal/policy"
 	"github.com/Hale-Linux/core/internal/restore"
 	"github.com/Hale-Linux/core/internal/text"
 )
@@ -38,35 +39,154 @@ func TestRestoreOrder(t *testing.T) {
 	}
 }
 
-func TestTooManyRestorePoints(t *testing.T) {
+// made makes a restore point and returns the request that takes it back.
+func made(t *testing.T, f *fake) *api.Request {
+	t.Helper()
+	_, p, err := plan(t, f, api.Request{Tool: toolSnapshots, Action: "create"}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := do(t, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return res.Back
+}
+
+// Making many restore points must not push out the good ones, however old they are.
+func TestNoRoomForRestorePoints(t *testing.T) {
 	f := newFake(t)
 	create := api.Request{Tool: toolSnapshots, Action: "create"}
-	for range f.Policy.Snapshots.Keep {
-		_, p, err := plan(t, f, create, false)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := do(t, p); err != nil {
-			t.Fatal(err)
-		}
+	for range f.Policy.Snapshots.Keep - 1 {
+		made(t, f)
 	}
-	var problem *Problem
-	if _, _, err := plan(t, f, create, false); !errors.As(err, &problem) {
-		t.Errorf("making many of them must not push out the good ones: %v", err)
+	_, first, err := plan(t, f, create, false)
+	if err != nil {
+		t.Fatal(err)
 	}
-	later := f.Now().Add(young * 2)
-	oldest := f.points(1000)[0].ID
+	_, second, err := plan(t, f, create, false) // both see one free place
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := do(t, first); err != nil {
+		t.Fatal(err)
+	}
+	var full *Problem
+	if _, err := do(t, second); !errors.As(err, &full) {
+		t.Errorf("one more than there is room for: %v", err)
+	}
+	before := f.points(1000)
+	later := f.Now().Add(300 * 24 * time.Hour)
 	f.World.Now = func() time.Time { return later }
-	_, p, err := plan(t, f, create, false)
+	if _, _, err := plan(t, f, create, false); !errors.As(err, &full) {
+		t.Errorf("an old one was given up: %v", err)
+	}
+	sentence(t, full.Text)
+	if now := f.points(1000); !reflect.DeepEqual(now, before) || len(now) != f.Policy.Snapshots.Keep {
+		t.Errorf("%d restore points, there were %d", len(now), len(before))
+	}
+	_, p, err := plan(t, f, api.Request{Tool: toolSnapshots, Action: "delete", Args: args{"snapshot_id": before[3].ID}}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := do(t, p); err != nil {
 		t.Fatal(err)
 	}
-	have := f.points(1000)
-	if len(have) != f.Policy.Snapshots.Keep || have[0].ID == oldest {
-		t.Errorf("%d restore points, the oldest is %v", len(have), have[0].ID)
+	made(t, f)
+}
+
+// Deleting one is final, so it is asked about. Only what somebody made a moment ago
+// can be taken back like any other change.
+func TestDeletingRestorePoints(t *testing.T) {
+	f := newFake(t)
+	tier := func(id string, undoes bool) policy.Tier {
+		t.Helper()
+		d, a, err := Resolve(api.Request{Tool: toolSnapshots, Action: "delete", Args: args{"snapshot_id": id}}, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p, err := d.Plan(t.Context(), f.World, Call{UID: 1000, Admin: true, Args: a, Undoes: undoes})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if p.Undo.Possible {
+			t.Error("this cannot be undone")
+		}
+		sentences(t, p)
+		return d.TierOf(f.Policy, p)
+	}
+	id := made(t, f).Args["snapshot_id"]
+	start := f.Now()
+	at := func(d time.Duration) { f.World.Now = func() time.Time { return start.Add(d) } }
+	for _, c := range []struct {
+		what   string
+		undoes bool
+		after  time.Duration
+		want   policy.Tier
+	}{
+		{"it was made a moment ago", true, 9 * time.Minute, policy.Session},
+		{"nobody made it with this request", false, time.Minute, policy.Critical},
+		{"it is older", true, 10 * time.Minute, policy.Critical},
+		{"the clock went back", true, -time.Second, policy.Critical},
+	} {
+		at(c.after)
+		if got := tier(id, c.undoes); got != c.want {
+			t.Errorf("%s: %s, want %s", c.what, got, c.want)
+		}
+	}
+	at(time.Minute)
+	made(t, f)
+	if got := tier(id, true); got != policy.Critical {
+		t.Errorf("there is a newer one: %s", got)
+	}
+	// Whoever makes the rules milder on this computer does not make this milder.
+	f.Policy.Tiers = map[string]policy.Tier{toolSnapshots + ".delete": policy.Session}
+	if got := tier(id, false); got != policy.Critical {
+		t.Errorf("a setting made it %s", got)
+	}
+}
+
+// A home folder that is about to go back needs its restore point until then.
+func TestRestorePointInUse(t *testing.T) {
+	f := newFake(t)
+	id := made(t, f).Args["snapshot_id"]
+	remove := api.Request{Tool: toolSnapshots, Action: "delete", Args: args{"snapshot_id": id}}
+	_, early, err := plan(t, f, remove, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, p, err := plan(t, f, api.Request{Tool: toolSnapshots, Action: "rollback", Args: args{"snapshot_id": id}}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	chosen, err := do(t, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var used *Problem
+	if _, _, err := plan(t, f, remove, false); !errors.As(err, &used) {
+		t.Fatalf("it can go although it is needed: %v", err)
+	}
+	sentence(t, used.Text)
+	if _, err := do(t, early); !errors.As(err, &used) {
+		t.Errorf("what was agreed to before still deletes it: %v", err)
+	}
+	if len(f.points(1000)) != 1 {
+		t.Fatal("it is gone")
+	}
+	// Called off, it can go. A choice that comes too late finds nothing.
+	_, off, err := plan(t, f, *chosen.Back, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := do(t, off); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := do(t, early); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := do(t, p); err == nil {
+		t.Error("the home folder shall go back to a point that is gone")
 	}
 }
 

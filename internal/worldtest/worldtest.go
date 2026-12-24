@@ -6,6 +6,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -40,6 +42,7 @@ type Computer struct {
 	// a download says how far it is with Lines until that is closed.
 	Newer   string
 	Server  chan struct{}
+	Points  bool // restore points can be made
 	Lines   chan string
 	next    string // the version that starts next
 	changes []string
@@ -62,8 +65,12 @@ func New() *Computer {
 
 // World is this computer as actions see it.
 func (c *Computer) World(t testing.TB, p *policy.Policy) *action.World {
-	return &action.World{Policy: p, Units: c, Programs: c, Firewall: c, Power: power{c}, People: c, Root: t.TempDir(), Now: time.Now, NewID: id.New,
-		Subvolume: func(string) bool { return false }}
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "var/home/deniz"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return &action.World{Policy: p, Units: c, Programs: c, Firewall: c, Power: power{c}, People: c, Root: root, Now: time.Now, NewID: id.New,
+		Subvolume: func(string) bool { c.Mu.Lock(); defer c.Mu.Unlock(); return c.Points }}
 }
 
 // With changes something while nobody looks.
@@ -181,6 +188,14 @@ func (c *Computer) Run(ctx context.Context, p action.Program) (string, error) {
 	switch p.Args[0] {
 	case "/usr/bin/bootc":
 		return c.bootc(ctx, p)
+	case "/usr/bin/btrfs":
+		folder := p.Args[len(p.Args)-1]
+		if p.Args[2] == "delete" {
+			c.did("delete a restore point")
+			return "", os.RemoveAll(folder)
+		}
+		c.did("make a restore point")
+		return "", os.MkdirAll(folder, 0o700)
 	case "/usr/bin/ss", "/usr/bin/journalctl":
 		return "", nil
 	case "/usr/bin/systemctl":
