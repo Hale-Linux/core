@@ -8,11 +8,13 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 
 	"github.com/godbus/dbus/v5"
 
 	"github.com/Hale-Linux/core/internal/api"
 	"github.com/Hale-Linux/core/internal/dbusx"
+	"github.com/Hale-Linux/core/internal/origin"
 	"github.com/Hale-Linux/core/internal/words"
 )
 
@@ -53,7 +55,7 @@ type View struct {
 
 func (v View) properties(lang string) map[string]any {
 	return map[string]any{
-		"State": v.State, "Word": words.State(v.State).In(lang), "Detail": v.Detail,
+		"State": v.State, "Word": words.State(v.State).In(lang), "Detail": busText(v.Detail),
 		"Step": v.Step, "Steps": v.Steps, "Since": v.Since, "Ready": v.Ready,
 		"Configured": v.Configured, "Pending": v.Pending, "Mood": v.Mood, "MoodChoice": v.MoodChoice,
 	}
@@ -90,6 +92,7 @@ var (
 	ErrNotReady  = errors.New("the assistant is not available")
 	ErrTooLong   = errors.New("the text is too long")
 	errNameTaken = errors.New("another hale-session is already running")
+	errNotMemo   = errors.New("only a person can do that")
 )
 
 // MaxAsk is the longest request the command field accepts, in bytes.
@@ -101,11 +104,12 @@ type Bus struct {
 	lang  string
 	props *dbusx.Properties
 	log   *slog.Logger
+	memo  func(pid int32) bool // whether a process belongs to Memo
 }
 
 // NewBus prepares the bus object. Nothing is visible to others before Serve.
 func NewBus(conn *dbus.Conn, lang string, log *slog.Logger) *Bus {
-	return &Bus{conn: conn, lang: lang, log: log}
+	return &Bus{conn: conn, lang: lang, log: log, memo: origin.Memo}
 }
 
 // Serve exports the object and takes the name.
@@ -116,7 +120,7 @@ func (b *Bus) Serve(src Source) error {
 		return err
 	}
 	b.props = props
-	if err := b.conn.Export(methods{src: src, log: b.log}, path, api.SessionName); err != nil {
+	if err := b.conn.Export(methods{src: src, log: b.log, conn: b.conn, memo: b.memo}, path, api.SessionName); err != nil {
 		return err
 	}
 	if err := dbusx.ExportIntrospection(b.conn, path, interfaceXML); err != nil {
@@ -132,6 +136,20 @@ func (b *Bus) Serve(src Source) error {
 	return nil
 }
 
+// byPerson makes sure that a call does not come from Memo or a command it runs. It
+// must not answer its own questions, and what it wants from haled it has to ask
+// for in its own name.
+func (m methods) byPerson(sender dbus.Sender) error {
+	var pid uint32
+	if err := m.conn.BusObject().Call("org.freedesktop.DBus.GetConnectionUnixProcessID", 0, string(sender)).Store(&pid); err != nil {
+		return fmt.Errorf("%w: %w", errNotMemo, err) // it is gone and cannot be asked who it was
+	}
+	if m.memo(int32(pid)) {
+		return errNotMemo
+	}
+	return nil
+}
+
 // ViewChanged announces a new view.
 func (b *Bus) ViewChanged(v View) {
 	if b.props == nil {
@@ -143,10 +161,14 @@ func (b *Bus) ViewChanged(v View) {
 }
 
 // Answered passes on a piece of an answer.
-func (b *Bus) Answered(id, kind, text string) { b.emit("Answer", id, kind, text) }
+func (b *Bus) Answered(id, kind, text string) { b.emit("Answer", id, kind, busText(text)) }
 
 // FlowChanged tells the desktop to read the flow again.
 func (b *Bus) FlowChanged() { b.emit("FlowChanged") }
+
+// busText leaves out what cannot be in a text on the bus. The bus closes the
+// connection of whoever sends it.
+func busText(s string) string { return strings.ReplaceAll(strings.ToValidUTF8(s, "�"), "\x00", "") }
 
 func (b *Bus) emit(signal string, values ...any) {
 	if err := b.conn.Emit(dbus.ObjectPath(api.SessionPath), api.SessionName+"."+signal, values...); err != nil {
@@ -158,6 +180,9 @@ func (b *Bus) emit(signal string, values ...any) {
 type methods struct {
 	src Source
 	log *slog.Logger
+	// To see who calls.
+	conn *dbus.Conn
+	memo func(pid int32) bool
 }
 
 func (m methods) Ask(text string) (string, *dbus.Error) {
@@ -180,14 +205,27 @@ func (m methods) Flow(limit int32, before int64) (string, *dbus.Error) {
 	return m.json(events, err)
 }
 
-func (m methods) Undo(event string) (string, *dbus.Error) {
+func (m methods) Undo(sender dbus.Sender, event string) (string, *dbus.Error) {
+	if err := m.byPerson(sender); err != nil {
+		return "", m.fail(err)
+	}
 	answer, err := m.src.Undo(event)
 	return m.json(answer, err)
 }
 
-func (m methods) Retry(event string) *dbus.Error { return m.fail(m.src.Retry(event)) }
+func (m methods) Retry(sender dbus.Sender, event string) *dbus.Error {
+	if err := m.byPerson(sender); err != nil {
+		return m.fail(err)
+	}
+	return m.fail(m.src.Retry(event))
+}
 
-func (m methods) Decide(id string, allow bool) *dbus.Error { return m.fail(m.src.Decide(id, allow)) }
+func (m methods) Decide(sender dbus.Sender, id string, allow bool) *dbus.Error {
+	if err := m.byPerson(sender); allow && err != nil {
+		return m.fail(err)
+	}
+	return m.fail(m.src.Decide(id, allow))
+}
 
 func (m methods) OpenApproval() *dbus.Error { return m.fail(m.src.OpenApproval()) }
 
@@ -218,6 +256,8 @@ func (m methods) fail(err error) *dbus.Error {
 		name = "Busy"
 	case errors.Is(err, ErrNotReady):
 		name = "NotReady"
+	case errors.Is(err, errNotMemo):
+		name = "NotAllowed"
 	}
 	m.log.Info("a call did not succeed", "error", err)
 	return dbusx.Error(api.SessionName+".Error."+name, err.Error())

@@ -66,6 +66,9 @@ const (
 	UndoDone = "done"
 )
 
+// ToolAsk is the tool of an Event that is a request to the assistant itself.
+const ToolAsk = "ask"
+
 // Actor values of an Event.
 const (
 	ActorMemo   = "memo"
@@ -134,11 +137,18 @@ type Step struct {
 	State string `json:"state"` // working, done, failed
 }
 
+// Where something that waits is answered.
+const (
+	WhereHere     = "here"     // in the session, with Decide
+	WhereApproval = "approval" // on the approval screen
+)
+
 // Waiting is the one thing the person is asked about, in the session's language.
 type Waiting struct {
 	ID    string `json:"id"`
 	Title string `json:"title"`
 	Text  string `json:"text"`
+	Where string `json:"where"`
 }
 
 // Current is the running or the last request of a session.

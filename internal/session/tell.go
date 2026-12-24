@@ -1,0 +1,153 @@
+package session
+
+import (
+	"context"
+	"time"
+	"unicode/utf8"
+
+	"github.com/Hale-Linux/core/internal/api"
+	"github.com/Hale-Linux/core/internal/notify"
+	"github.com/Hale-Linux/core/internal/text"
+)
+
+// Messages appear only when nobody looks at the desktop's own view of the matter:
+// it reads Current when it shows it and something changes.
+
+var (
+	waitsMemo  = text.New("Memo onayını bekliyor", "Memo is waiting for your approval")
+	waitsOther = text.New("Bir program onayını bekliyor", "A program is waiting for your approval")
+	openIt     = text.New("Onay ekranını aç", "Open the approval screen")
+	giveUp     = text.New("Vazgeç", "Cancel")
+	allowIt    = text.New("İzin ver", "Allow")
+	refuseIt   = text.New("İzin verme", "Don’t allow")
+	inMemo     = text.New("Memo’da aç", "Open in Memo")
+	againIt    = text.New("Yeniden dene", "Try again")
+	tooLong    = text.New("Uzun bir komut, tamamını görmek için komut alanını aç.", "It is long. Open the command field to see all of it.")
+	notWorked  = text.New("Olmadı: %s", "Didn’t work: %s")
+)
+
+// Programs that ask on behalf of a person who is looking: haled opens the approval
+// screen for them by itself.
+var direct = map[string]bool{"Hale": true, "Terminal (hale)": true}
+
+// seen tells whether somebody has looked at the request since a moment.
+func (l *Live) seen(since time.Time) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.looked.After(since)
+}
+
+func (l *Live) tell(key string, m notify.Message, chosen func(action string)) {
+	ctx, cancel := context.WithTimeout(l.ctx, busLimit)
+	defer cancel()
+	shown, err := l.Notices.Show(ctx, m, chosen)
+	if err != nil {
+		l.Log.Warn("a message cannot be shown", "error", err)
+		return
+	}
+	if key != "" {
+		l.mu.Lock()
+		l.notices[key] = shown
+		l.mu.Unlock()
+	}
+}
+
+// forget takes the message about something away.
+func (l *Live) forget(key string) {
+	l.mu.Lock()
+	shown, ok := l.notices[key]
+	delete(l.notices, key)
+	l.mu.Unlock()
+	if !ok {
+		return
+	}
+	ctx, cancel := context.WithTimeout(l.ctx, busLimit)
+	defer cancel()
+	if err := l.Notices.Close(ctx, shown); err != nil {
+		l.Log.Info("a message was gone already", "error", err)
+	}
+}
+
+func (l *Live) action(key string, label text.T) notify.Action {
+	return notify.Action{Key: key, Label: label.In(l.Lang)}
+}
+
+func (l *Live) try(what string, do func() error) {
+	if err := do(); err != nil {
+		l.Log.Warn("a choice on a message had no effect", "choice", what, "error", err)
+	}
+}
+
+// tellPending says that something waits for the approval screen.
+func (l *Live) tellPending(p api.Pending) {
+	if direct[p.Asked.Who] || !l.waits(p.ID) || l.seen(time.UnixMilli(p.Created)) {
+		return
+	}
+	title := waitsOther
+	if p.Asked.Who == "Memo" {
+		title = waitsMemo
+	}
+	l.tell(p.ID, notify.Message{Title: title.In(l.Lang), Text: p.Title.In(l.Lang), Stay: true,
+		Actions: []notify.Action{l.action(notify.Default, openIt), l.action("open", openIt), l.action("no", giveUp)}},
+		func(action string) {
+			if action == "no" {
+				l.try(action, func() error { return l.Decide(p.ID, false) })
+				return
+			}
+			l.try(action, l.OpenApproval)
+		})
+	if !l.waits(p.ID) { // decided while the message was on its way
+		l.forget(p.ID)
+	}
+}
+
+// legible is how long something may be to be allowed on a message, where the
+// rest of a longer text might not be visible.
+const legible = 160
+
+// tellQuestion says that the assistant itself wants to know something.
+func (l *Live) tellQuestion(r *request, q *question) {
+	open := func() bool {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		return r.question == q
+	}
+	if !open() || l.seen(q.asked) {
+		return
+	}
+	m := notify.Message{Title: q.title.In(l.Lang), Text: q.about, Stay: true}
+	if utf8.RuneCountInString(q.about) <= legible {
+		m.Actions = []notify.Action{l.action("yes", allowIt), l.action("no", refuseIt)}
+	} else {
+		m.Text = tooLong.In(l.Lang)
+		m.Actions = []notify.Action{l.action("no", refuseIt)}
+	}
+	l.tell(q.step, m, func(action string) {
+		if action == "yes" || action == "no" {
+			l.try(action, func() error { return l.Decide(q.id, action == "yes") })
+		}
+	})
+	if !open() {
+		l.forget(q.step)
+	}
+}
+
+// tellEnd says that a request has come to its end.
+func (l *Live) tellEnd(r *request) {
+	if l.seen(r.ended) {
+		return
+	}
+	ask := text.Clean(r.ask, 80)
+	if r.state == Failed {
+		l.tell("", notify.Message{Title: notWorked.With(ask).In(l.Lang), Text: r.answer,
+			Actions: []notify.Action{l.action("again", againIt)}}, func(action string) {
+			if action == "again" {
+				l.try(action, func() error { return l.Retry(r.id) })
+			}
+		})
+		return
+	}
+	l.tell("", notify.Message{Title: ask, Text: gist(r.answer, 280),
+		Actions: []notify.Action{l.action(notify.Default, inMemo), l.action("open", inMemo)}},
+		func(string) { l.try("open", l.OpenAssistant) })
+}

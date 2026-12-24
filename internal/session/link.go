@@ -1,0 +1,191 @@
+package session
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sync"
+	"time"
+
+	"github.com/godbus/dbus/v5"
+
+	"github.com/Hale-Linux/core/internal/id"
+	"github.com/Hale-Linux/core/internal/memo"
+	"github.com/Hale-Linux/core/internal/sd"
+	"github.com/Hale-Linux/core/internal/watch"
+)
+
+// Place is where the assistant lives on this computer, and how to get it going.
+type Place struct {
+	Address string // the file with its address, there while it answers
+	Setup   string // the program that sets it up, there when it is installed
+	// Settings are the files that are written when it is set up. Without the first
+	// one it is not.
+	Settings []string
+	// Status looks closely whether it is set up.
+	Status func(ctx context.Context) (configured bool, err error)
+	// Wake starts it and returns when it answers.
+	Wake func(ctx context.Context) error
+	// Window opens its window.
+	Window func(ctx context.Context) error
+}
+
+// Here is the place of the assistant that comes with Hale. bus is the session bus.
+func Here(bus *dbus.Conn, runtime, home string) Place {
+	const setup = "/usr/lib/memo/setup"
+	return Place{
+		Address:  filepath.Join(runtime, "memo", "address"),
+		Setup:    setup,
+		Settings: []string{filepath.Join(home, ".memo", "config", "config.yaml"), filepath.Join(home, ".memo", "data", "providers.json")},
+		Status: func(ctx context.Context) (bool, error) {
+			out, err := exec.CommandContext(ctx, setup, "status").Output()
+			if err != nil {
+				return false, err
+			}
+			var said struct {
+				Configured *bool `json:"configured"`
+			}
+			if err := json.Unmarshal(out, &said); err != nil || said.Configured == nil {
+				return false, fmt.Errorf("%s says %.100q", setup, out)
+			}
+			return *said.Configured, nil
+		},
+		Wake: func(ctx context.Context) error { return sd.Job(ctx, bus, "StartUnit", "memo.service") },
+		Window: func(ctx context.Context) error {
+			// In a unit with the name Plasma expects, so that it belongs to the app.
+			unit := "app-com.memo.memo_flutter@" + id.New() + ".service"
+			out, err := exec.CommandContext(ctx, "systemd-run", "--user", "--quiet", "--collect", "--slice=app.slice", "--unit="+unit, "--", "memo", "gui").CombinedOutput()
+			if err != nil {
+				return fmt.Errorf("open the window: %w: %.200s", err, out)
+			}
+			return nil
+		},
+	}
+}
+
+func there(file string) bool {
+	_, err := os.Stat(file)
+	return err == nil
+}
+
+// errAsleep means that the assistant could not be started, or did not answer in time.
+var errAsleep = errors.New("the assistant could not be started")
+
+// patience is how long starting the assistant may take: a slow disk needs a while.
+const patience = 45 * time.Second
+
+// link is the connection to the assistant. It is there while the assistant
+// answers, and costs nothing while nothing happens.
+type link struct {
+	place Place
+	log   *slog.Logger
+	heard func(memo.Activity) // what the assistant does
+	moved func()              // it came or went
+	again chan struct{}       // look at the address once more
+	waits []time.Duration     // between tries while an address does not answer
+
+	mu     sync.Mutex
+	client *memo.Client
+	news   chan struct{} // closed when client changes
+}
+
+func newLink(place Place, log *slog.Logger, heard func(memo.Activity), moved func()) *link {
+	return &link{place: place, log: log, heard: heard, moved: moved, again: make(chan struct{}, 1), news: make(chan struct{}),
+		waits: []time.Duration{300 * time.Millisecond, time.Second, 4 * time.Second, 15 * time.Second}}
+}
+
+func poke(c chan struct{}) {
+	select {
+	case c <- struct{}{}:
+	default:
+	}
+}
+
+// now returns the assistant, or nil while it does not answer.
+func (k *link) now() *memo.Client {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return k.client
+}
+
+func (k *link) set(c *memo.Client) {
+	k.mu.Lock()
+	same := k.client == c
+	if !same {
+		k.client = c
+		close(k.news)
+		k.news = make(chan struct{})
+	}
+	k.mu.Unlock()
+	if !same {
+		k.moved()
+	}
+}
+
+// run follows the assistant through its comings and goings until ctx ends.
+func (k *link) run(ctx context.Context) {
+	go func() {
+		if err := watch.File(ctx, k.place.Address, func() { poke(k.again) }); ctx.Err() == nil {
+			k.log.Error("cannot see when the assistant starts", "error", err)
+		}
+	}()
+	for tries := 0; ctx.Err() == nil; {
+		address, err := memo.Address(k.place.Address)
+		if err == nil {
+			c := memo.New(address)
+			err = c.Follow(ctx, func(a memo.Activity) {
+				tries = 0
+				k.set(c)
+				k.heard(a)
+			})
+			k.set(nil)
+		}
+		// The file is gone: it will be seen when it comes back. An address that
+		// does not answer is tried a few times.
+		var later <-chan time.Time
+		if !errors.Is(err, os.ErrNotExist) && tries < len(k.waits) {
+			later = time.After(k.waits[tries])
+			tries++
+		} else if !errors.Is(err, os.ErrNotExist) && ctx.Err() == nil {
+			k.log.Warn("the assistant has an address but does not answer", "error", err)
+		}
+		select {
+		case <-ctx.Done():
+		case <-later:
+		case <-k.again:
+			tries = 0
+		}
+	}
+}
+
+// reach returns the assistant and starts it when it is not running.
+func (k *link) reach(ctx context.Context) (*memo.Client, error) {
+	ctx, cancel := context.WithTimeout(ctx, patience)
+	defer cancel()
+	for woken := false; ; {
+		k.mu.Lock()
+		c, news := k.client, k.news
+		k.mu.Unlock()
+		if c != nil {
+			return c, nil
+		}
+		if !woken {
+			woken = true
+			if err := k.place.Wake(ctx); err != nil {
+				return nil, fmt.Errorf("%w: %w", errAsleep, err)
+			}
+			poke(k.again)
+			continue
+		}
+		select {
+		case <-news:
+		case <-ctx.Done():
+			return nil, fmt.Errorf("%w: it does not answer", errAsleep)
+		}
+	}
+}

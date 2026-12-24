@@ -1,0 +1,249 @@
+package session
+
+import (
+	"errors"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Hale-Linux/core/internal/api"
+	"github.com/Hale-Linux/core/internal/memotest"
+	"github.com/Hale-Linux/core/internal/notify"
+	"github.com/Hale-Linux/core/internal/text"
+)
+
+const command = `{"command":"rm -r ~/İndirilenler/eski"}`
+
+// Memo wants to run a command: only a person may let it.
+func TestQuestion(t *testing.T) {
+	r := setUp(t)
+	r.memo.Play = func(turn *memotest.Turn) {
+		turn.Step("tool_executing", "s1", "working", "read_file", `{}`)
+		turn.Step("tool_result", "s1", "done", "read_file", `{}`)
+		if turn.Ask("q1", "s2", "run_command", command) {
+			turn.Step("tool_executing", "s2", "working", "run_command", command)
+			turn.Step("tool_result", "s2", "done", "run_command", command)
+			turn.Final("Sildim.")
+			return
+		}
+		turn.Step("permission_denied", "s2", "refused", "run_command", command)
+		turn.Final("Silmedim.")
+	}
+	id := r.ask("eski kurulumları sil")
+	r.ring(Waiting, "Memo bir komut çalıştırmak istiyor")
+	now := r.Current()
+	if want := (api.Waiting{ID: "q1", Title: "Memo bir komut çalıştırmak istiyor", Text: "rm -r ~/İndirilenler/eski", Where: "here"}); now.State != Waiting || now.Pending == nil || *now.Pending != want {
+		t.Errorf("the question: %+v, %+v", now, now.Pending)
+	}
+	if v := r.desk.view(); v.Pending != 0 { // the approval screen knows nothing about it
+		t.Errorf("the ring: %+v", v)
+	}
+	for _, wrong := range []string{"", "q2", id} {
+		if err := r.Decide(wrong, true); !errors.Is(err, ErrUnknown) {
+			t.Errorf("%q can be decided: %v", wrong, err)
+		}
+	}
+	if err := r.Decide("q1", true); err != nil {
+		t.Fatal(err)
+	}
+	if now := r.end(id); now.Answer != "Sildim." || now.Pending != nil || now.Steps[1] != (api.Step{Name: "Komut çalıştırdı", State: "done"}) {
+		t.Errorf("allowed: %+v", now)
+	}
+	if err := r.Decide("q1", true); !errors.Is(err, ErrUnknown) {
+		t.Errorf("it can be allowed twice: %v", err)
+	}
+	r.end(id)
+
+	id = r.ask("eski kurulumları sil")
+	r.ring(Waiting, "Memo bir komut çalıştırmak istiyor")
+	if err := r.Decide("q1", false); err != nil {
+		t.Fatal(err)
+	}
+	if now := r.end(id); now.Answer != "Silmedim." || now.Steps[1] != (api.Step{Name: "Komut çalıştırıyor", Found: "İzin verilmedi", State: "failed"}) {
+		t.Errorf("refused: %+v", now)
+	}
+}
+
+// Messages appear only when nobody looks, and go when the matter is settled.
+func TestMessages(t *testing.T) {
+	r := setUp(t)
+	args := command
+	r.memo.Play = func(turn *memotest.Turn) {
+		if turn.Ask("q1", "s1", "run_command", args) {
+			turn.Step("tool_result", "s1", "done", "run_command", args)
+			turn.Final("**Sildim.** Klasör boş.")
+			return
+		}
+		turn.End("x")
+	}
+	has := func(what string, want ...string) {
+		t.Helper()
+		r.soon(what, func() bool { return slices.Equal(r.board.all(), want) || len(want) == 0 && len(r.board.all()) == 0 })
+	}
+	id := r.ask("eski kurulumları sil")
+	has("the question", "Memo bir komut çalıştırmak istiyor | rm -r ~/İndirilenler/eski | İzin ver, İzin verme")
+	r.board.choose("yes")
+	r.soon("the end", func() bool { return r.desk.ended(id) })
+	has("the end", "eski kurulumları sil | Sildim. Klasör boş. | Memo’da aç")
+	r.board.choose(notify.Default)
+	r.soon("the window opens with this chat", func() bool { return r.windows == 1 && slices.Equal(r.memo.Shown, []string{"chat1"}) })
+	r.board.messages = map[uint32]notify.Message{}
+
+	// A long command cannot be allowed on a message that may not show all of it.
+	args = `{"command":"echo ` + strings.Repeat("a ", 200) + `; rm -r ~"}`
+	id = r.ask("eski kurulumları sil")
+	has("a long question", "Memo bir komut çalıştırmak istiyor | Uzun bir komut, tamamını görmek için komut alanını aç. | İzin verme")
+	r.board.choose("no")
+	r.soon("the end", func() bool { return r.desk.ended(id) })
+	has("the failure", "Olmadı: eski kurulumları sil | "+saidError.TR+" | Yeniden dene")
+	r.board.messages = map[uint32]notify.Message{}
+
+	// Somebody looks: the desktop reads what goes on whenever something changes.
+	args = command
+	r.memo.Play = func(turn *memotest.Turn) { turn.Final("Evet.") }
+	id = r.ask("tamam mı")
+	r.end(id)
+	time.Sleep(3 * r.Pace.NotSeen)
+	if got := r.board.all(); len(got) > 0 {
+		t.Errorf("there is a message although somebody looked: %q", got)
+	}
+}
+
+// What haled wants to have approved is shown, and leads to the approval screen.
+func TestApproval(t *testing.T) {
+	r := setUp(t)
+	next := make(chan struct{})
+	r.memo.Play = func(turn *memotest.Turn) {
+		turn.Step("tool_executing", "s1", "working", "sys_systemd_manage", `{"action":"restart","unit":"bluetooth"}`)
+		<-next
+		turn.Step("tool_result", "s1", "waiting", "sys_systemd_manage", `{"action":"restart","unit":"bluetooth"}`)
+		<-next
+		turn.Step("tool_result", "s1", "done", "sys_systemd_manage", `{"action":"restart","unit":"bluetooth"}`)
+		turn.Final("Yeniden başladı.")
+	}
+	id := r.ask("kulaklık bağlanmıyor")
+	r.ring(Working, "Yeniden başlatıyor")
+	r.haled.asks("P9", "Memo", "kulaklık bağlanmıyor", deniz+1) // of somebody else
+	r.haled.asks("P0", "Memo", "başka bir iş", deniz)
+	r.haled.asks("P1", "Memo", "kulaklık bağlanmıyor", deniz)
+	r.haled.asks("P2", "Terminal (hale)", "", deniz)
+	next <- struct{}{}
+	r.ring(Waiting, "Bluetooth yeniden başlatılacak")
+	r.soon("three of them wait", func() bool { return r.desk.view().Pending == 3 })
+	now := r.Current()
+	if want := (api.Waiting{ID: "P1", Title: "Bluetooth yeniden başlatılacak", Text: "Hizmet kapanıp yeniden açılır. Kulaklık kopar. Geri almak gerekmez.", Where: "approval"}); now.State != Waiting || now.Pending == nil || *now.Pending != want {
+		t.Errorf("got %+v, %+v", now, now.Pending)
+	}
+	if now.Steps[0] != (api.Step{Name: "Yeniden başlatıyor", State: "working"}) {
+		t.Errorf("the step: %+v", now.Steps[0])
+	}
+	if err := r.Decide("P1", true); err != nil || r.haled.called() != "show" {
+		t.Errorf("yes: %v, haled was called: %s", err, r.haled.called())
+	}
+	if !r.waits("P1") {
+		t.Error("it was approved from inside the session")
+	}
+	if err := r.Decide("P9", false); !errors.Is(err, ErrUnknown) {
+		t.Errorf("a request of somebody else: %v", err)
+	}
+	if err := r.Decide("P0", false); err != nil || r.haled.called() != "show, cancel P0" {
+		t.Errorf("no: %v, haled was called: %s", err, r.haled.called())
+	}
+	r.haled.settle("P1")
+	r.haled.settle("P2")
+	next <- struct{}{}
+	if now := r.end(id); now.Pending != nil || now.State != "done" {
+		t.Errorf("at the end: %+v", now)
+	}
+
+	// Nobody looks at the desktop.
+	time.Sleep(2 * r.Pace.NotSeen)
+	r.board.messages = map[uint32]notify.Message{}
+	r.haled.asks("P3", "Memo", "", deniz)
+	r.haled.asks("P4", "Terminal (hale)", "", deniz) // the terminal says it
+	r.haled.asks("P5", "firefox", "", deniz)
+	want := []string{"Bir program onayını bekliyor | Bluetooth yeniden başlatılacak | Onay ekranını aç, Vazgeç", "Memo onayını bekliyor | Bluetooth yeniden başlatılacak | Onay ekranını aç, Vazgeç"}
+	r.soon("messages", func() bool { return slices.Equal(r.board.all(), want) })
+	r.board.choose("open")
+	r.soon("the screen opens", func() bool { return strings.HasSuffix(r.haled.called(), "show") })
+	r.board.choose("no")
+	for _, id := range []string{"P3", "P4", "P5"} {
+		r.haled.settle(id)
+	}
+	r.soon("the messages go", func() bool { return len(r.board.all()) == 0 })
+	r.ring(Idle, "yazmaya başla")
+}
+
+func TestFlowIsMerged(t *testing.T) {
+	r := setUp(t)
+	r.memo.Play = func(turn *memotest.Turn) { turn.Final("Bitti.") }
+	long := strings.Repeat("çok uzun bir istek ", 40) + "son"
+	id := r.ask(long)
+	r.end(id)
+	at := func(id string, ago time.Duration, reason string) api.Event {
+		return api.Event{ID: id, Time: time.Now().Add(-ago).UnixMilli(), Title: text.Same(id), Reason: reason, State: api.StateDone, Undo: api.UndoYes}
+	}
+	r.haled.events = []api.Event{at("NEW", -time.Second, quote(long)), at("OLD", time.Hour, "x"), at("OLDER", 2*time.Hour, "y")}
+	order := func(limit int, before int64) string {
+		t.Helper()
+		events, err := r.Flow(limit, before)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var ids []string
+		for _, e := range events {
+			ids = append(ids, strings.ReplaceAll(e.ID, id, "ASK"))
+		}
+		return strings.Join(ids, " ")
+	}
+	if got := order(10, 0); got != "NEW ASK OLD OLDER" {
+		t.Errorf("got %s", got)
+	}
+	if got := order(2, 0); got != "NEW ASK" {
+		t.Errorf("two of them: %s", got)
+	}
+	if got := order(2, r.haled.events[1].Time+1); got != "OLD OLDER" {
+		t.Errorf("the next page: %s", got)
+	}
+	// The desktop looks for what a request changed by its words.
+	if events, _ := r.Flow(10, 0); events[0].Reason != strings.TrimSpace(long) || events[1].Reason != strings.TrimSpace(long) || events[2].Reason != "x" {
+		t.Errorf("reasons: %.30q, %.30q, %q", events[0].Reason, events[1].Reason, events[2].Reason)
+	}
+	r.haled.broken = errors.New("the bus is slow")
+	if events, err := r.Flow(10, 0); err == nil {
+		t.Errorf("half of the flow looks like all of it: %v", events)
+	}
+	r.haled.broken = nil
+	if a, err := r.Undo("OLD"); err != nil || a.Status != api.StatusOK || r.haled.called() != "undo OLD" {
+		t.Errorf("undo: %+v, %v", a, err)
+	}
+	if _, err := r.Undo("nothing"); !errors.Is(err, ErrUnknown) {
+		t.Errorf("undo of nothing: %v", err)
+	}
+	if _, err := r.Undo(id); !errors.Is(err, ErrInvalid) {
+		t.Errorf("undo of an answer: %v", err)
+	}
+	if err := r.Retry("OLD"); err != nil || !strings.HasSuffix(r.haled.called(), "retry OLD") {
+		t.Errorf("retry: %v", err)
+	}
+	flows := r.desk.flows
+	r.haled.hear("EventsChanged", 0)
+	r.soon("the desktop hears about it", func() bool { r.desk.mu.Lock(); defer r.desk.mu.Unlock(); return r.desk.flows > flows })
+}
+
+func TestMoodIsFollowed(t *testing.T) {
+	r := setUp(t)
+	if v := r.View(); v.Mood != Night || v.MoodChoice != Auto {
+		t.Errorf("got %+v", v)
+	}
+	if err := r.SetMood(Day); err != nil {
+		t.Fatal(err)
+	}
+	r.soon("day", func() bool { v := r.desk.view(); return v.Mood == Day && v.MoodChoice == Day })
+	r.write(r.home+"/kdeglobals", "[General]\nColorScheme=HaleGece\n[KDE]\nAutomaticLookAndFeel=true\n") // in the settings of Plasma
+	r.soon("night again", func() bool { v := r.desk.view(); return v.Mood == Night && v.MoodChoice == Auto })
+	if err := r.SetMood("dusk"); !errors.Is(err, ErrInvalid) {
+		t.Errorf("got %v", err)
+	}
+}

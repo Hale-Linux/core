@@ -3,16 +3,25 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"log/slog"
 	"os"
 	"os/signal"
+	"path/filepath"
+	"runtime"
+	"runtime/debug"
 	"syscall"
+	"time"
 
 	"github.com/godbus/dbus/v5"
 
+	"github.com/Hale-Linux/core/internal/journal"
+	"github.com/Hale-Linux/core/internal/notify"
 	"github.com/Hale-Linux/core/internal/session"
+	systembus "github.com/Hale-Linux/core/internal/system"
 	"github.com/Hale-Linux/core/internal/text"
 )
 
@@ -43,26 +52,102 @@ func run(log *slog.Logger, demo, lang string, speed float64, at string) error {
 		return fmt.Errorf("connect to the session bus: %w", err)
 	}
 	defer conn.Close()
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+	defer stop()
 	bus := session.NewBus(conn, lang, log)
-	quit := make(chan os.Signal, 1)
-	signal.Notify(quit, syscall.SIGTERM, syscall.SIGINT)
-
-	if demo == "" {
-		return fmt.Errorf("only --demo works so far")
+	if demo != "" {
+		script, err := session.LoadScript(demo)
+		if err != nil {
+			return err
+		}
+		d := session.NewDemo(script, lang, speed, at, bus)
+		if err := bus.Serve(d); err != nil {
+			return err
+		}
+		d.Run()
+		return wait(ctx, conn)
 	}
-	script, err := session.LoadScript(demo)
+
+	// This service waits all day: small matters, not fast.
+	runtime.GOMAXPROCS(2)
+	debug.SetGCPercent(50)
+	syscall.Umask(0o077)
+	system, err := dbus.ConnectSystemBus()
+	if err != nil {
+		return fmt.Errorf("connect to the system bus: %w", err)
+	}
+	defer system.Close()
+	parts, err := here(conn, system, lang, log)
 	if err != nil {
 		return err
 	}
-	d := session.NewDemo(script, lang, speed, at, bus)
-	if err := bus.Serve(d); err != nil {
+	defer parts.Diary.Close()
+	parts.Out = bus
+	l := session.NewLive(ctx, parts)
+	if err := bus.Serve(l); err != nil {
 		return err
 	}
-	d.Run()
-	select {
-	case <-quit:
-	case <-conn.Context().Done():
-		return fmt.Errorf("the session bus went away")
+	ended := make(chan struct{})
+	go func() {
+		l.Run()
+		close(ended)
+	}()
+	err = wait(ctx, conn, system)
+	stop()
+	<-ended
+	return err
+}
+
+// wait returns when the service is told to end, or with an error when it lost a bus.
+func wait(ctx context.Context, buses ...*dbus.Conn) error {
+	lost := make(chan struct{}, len(buses))
+	for _, b := range buses {
+		context.AfterFunc(b.Context(), func() { lost <- struct{}{} })
 	}
-	return nil
+	select {
+	case <-ctx.Done():
+		return nil
+	case <-lost:
+		return errors.New("a message bus went away")
+	}
+}
+
+// here finds everything the service works with in this session.
+func here(bus, system *dbus.Conn, lang string, log *slog.Logger) (p session.Parts, err error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return p, err
+	}
+	dir := os.Getenv("XDG_RUNTIME_DIR")
+	if !filepath.IsAbs(dir) {
+		return p, errors.New("XDG_RUNTIME_DIR is not set, so this is not a session")
+	}
+	names, err := session.ReadNames("/usr/share/hale/session.json")
+	if err != nil {
+		log.Error("the looks for night and day are not known", "error", err)
+	}
+	state := os.Getenv("XDG_STATE_HOME")
+	if !filepath.IsAbs(state) {
+		state = filepath.Join(home, ".local", "state")
+	}
+	const enough = 512 << 10 // of requests in one file, three are kept
+	diary, err := journal.Open(filepath.Join(state, "hale", "requests"), enough)
+	if err != nil {
+		// A full disk is no reason to be without the assistant.
+		log.Error("requests are only remembered until the end of this session", "error", err)
+		if diary, err = journal.Open(filepath.Join(dir, "hale", "requests"), enough); err != nil {
+			return p, err
+		}
+	}
+	if _, err := diary.Settle(); err != nil {
+		log.Error("requests that were cut short stay open in the flow", "error", err)
+	}
+	return session.Parts{
+		Lang: lang, UID: uint32(os.Getuid()), Log: log, Now: time.Now, Pace: session.Normal,
+		Place:   session.Here(bus, dir, home),
+		System:  systembus.New(system),
+		Diary:   diary,
+		Looks:   &session.Looks{Files: session.Settings(home, os.Getenv), Names: names, Run: session.Outside, Now: time.Now},
+		Notices: notify.New(bus, "Memo", "com.memo.memo_flutter"),
+	}, nil
 }

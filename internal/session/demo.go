@@ -264,7 +264,7 @@ func (d *Demo) beat(key string, b Beat) bool {
 			say = append(say, [2]string{KindText, b.Text.In(d.lang)})
 		}
 		if b.Pending != nil {
-			d.current.Pending = &api.Waiting{ID: id.New(), Title: b.Pending.Title.In(d.lang), Text: b.Pending.Text.In(d.lang)}
+			d.current.Pending = &api.Waiting{ID: id.New(), Title: b.Pending.Title.In(d.lang), Text: b.Pending.Text.In(d.lang), Where: api.WhereApproval}
 			d.current.State, d.view.Pending = Waiting, 1
 		}
 		if b.Event != nil {
