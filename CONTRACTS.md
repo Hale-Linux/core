@@ -24,9 +24,10 @@ Each repository has a `Makefile` with
 
 * `make build`: compile into `build/`; needs no root
 * `make check`: formatting, linting and every test that needs neither root nor network
-* `make install DESTDIR=… PREFIX=/usr`: copy files only, never start or enable anything
+* `make install DESTDIR=… PREFIX=/usr`: copy files only, never start anything
 
-Units are enabled by `/usr/lib/systemd/system-preset/40-hale.preset` in `image`, not by the parts.
+`image` enables units with its presets (`/usr/lib/systemd/{system,user}-preset/40-hale.preset`). What belongs to another unit is linked to it below `/usr/lib/systemd`
+by the part that brings it, such as the units that `haled.socket` wants, `hale-strip.service` of `desktop` and the splash of `boot`: no preset turns that off, only `mask`.
 
 ## 3. haled, the root service
 
@@ -362,10 +363,12 @@ of the system got ready by itself, also when that was before the login: once for
 * `hale-install run < plan.json` prints one JSON object per line:
 
 ```json
-{"step": "partition | format | system | configure | memo | apps | finish", "state": "start | progress | done | failed",
+{"step": "partition | format | system | configure | memo | apps | engine | finish", "state": "start | progress | done | failed",
  "overall": 0.42, "bytes": 0, "total": 0, "rate": 0, "eta": 0, "text": {"tr": "…", "en": "…"}, "log": "/run/hale/install.log"}
 ```
 
+* `memo` comes only when a newer Memo is fetched (see below). `engine` comes for the mode `local` when there is a network: it fetches what Memo needs to think on this
+  computer. `hale-install skip` ends `engine` while it runs. That is no error, Memo fetches what is missing after the first start.
 * `hale-install newest < image.json` asks for at most 20 seconds whether the registry of `target` has a newer system
   than the medium, and prints `{"state": "newer | same | unknown", "image": {…}, "bytes": 0}`. `image` goes into the plan;
   its `spare` {`source`, `insecure`} is the one of the medium, taken when the newer one cannot be fetched.
@@ -398,10 +401,8 @@ dark gets a dark desktop. Missing means `night`.
   which the first start deletes.
 * `setup login --service ID --state DIR` and what it prints: the README of `memo-package`. `DIR` is in `/run`,
   mode 0700. A service with `"during_install": false` is not offered there.
-* `/usr/libexec/hale/hale-memo-update --root DIR` in the new system fetches a newer Memo when its package was built
-  with an address for one. It ends with 0 when it kept the one of the image; that is no error of the installation.
-  The published images have no such address: there a new Memo comes with a new image, and the engine installs the
-  newest image when there is internet.
+* Memo comes with the image, a newer Memo with a newer image, and the engine installs the newest image when there is internet. `hale-memo-update --root DIR` is only for
+  images that somebody builds with an address and a key of their own for Memo (`/usr/share/pki/hale/memo.pub`). The published ones have neither: there it is not run.
 
 ## 6. First start
 
