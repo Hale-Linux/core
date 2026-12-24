@@ -3,6 +3,7 @@ package cli
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strconv"
@@ -213,6 +214,29 @@ func (a *App) prepare(ctx context.Context) error {
 	if why := a.NotNow(ctx); why != "" {
 		fmt.Fprintln(a.Out, "not now:", why)
 		return nil
+	}
+	s, err := a.System()
+	if err != nil {
+		return err
+	}
+	// Mostly there is nothing new, and only looking leaves nothing behind in the flow.
+	answer, err := s.Execute(ctx, api.Request{Tool: "sys_package_env", Action: "bootc_check"})
+	for err == nil && answer.Status == api.StatusRunning {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(time.Second):
+			answer, err = s.Execute(ctx, api.Request{Tool: "sys_package_env", Action: "bootc_check"})
+		}
+	}
+	if err != nil {
+		return err
+	}
+	var found struct {
+		Newer *struct{} `json:"available"`
+	}
+	if answer.Status != api.StatusOK || json.Unmarshal([]byte(answer.Output), &found) != nil || found.Newer == nil {
+		return a.see(ctx, s, answer)
 	}
 	return a.request(ctx, nil, "bootc_upgrade", "")
 }

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -20,7 +21,8 @@ type desk struct {
 	pending []api.Pending
 	mode    string
 	answer  api.Answer
-	life    []api.Event // what Follow tells
+	first   []api.Answer // to be given before answer
+	life    []api.Event  // what Follow tells
 	calls   []string
 	err     error
 	state   State
@@ -37,6 +39,11 @@ func (d *desk) Events(_ context.Context, limit int, _ int64) ([]api.Event, error
 func (d *desk) Pending(context.Context) ([]api.Pending, error) { return d.pending, d.err }
 func (d *desk) Execute(_ context.Context, r api.Request) (api.Answer, error) {
 	d.call("%s.%s", r.Tool, r.Action)
+	if len(d.first) > 0 {
+		a := d.first[0]
+		d.first = d.first[1:]
+		return a, d.err
+	}
 	return d.answer, d.err
 }
 func (d *desk) Undo(_ context.Context, id string) (api.Answer, error) {
@@ -261,15 +268,27 @@ func TestQuestionBeforeUndo(t *testing.T) {
 }
 
 func TestPrepare(t *testing.T) {
+	const looks, loads = "sys_package_env.bootc_check", "sys_package_env.bootc_upgrade"
 	why := ""
-	d := &desk{answer: api.Answer{Status: api.StatusOK, Text: text.New("Sistem güncel, sürüm 45.", "")}}
+	d := &desk{answer: api.Answer{Status: api.StatusOK, Output: `{"running":{}}`, Text: text.New("Sistem güncel, sürüm 45.", "")}}
 	var o, e bytes.Buffer
 	a := App{Out: &o, Err: &e, Lang: "en", System: func() (System, error) { return d, nil }, NotNow: func(context.Context) string { return why }}
-	if code := a.Run(t.Context(), []string{"_prepare"}); code != 0 || len(d.calls) != 1 {
+	prepare := func() int { d.calls = nil; return a.Run(t.Context(), []string{"_prepare"}) }
+	if code := prepare(); code != 0 || !slices.Equal(d.calls, []string{looks}) { // nothing new, and no event about that
 		t.Errorf("exit code %d, %q", code, d.calls)
 	}
+	// It asks again until there is an answer, and only then for the download.
+	found := api.Answer{Status: api.StatusOK, Output: `{"running":{"version":"45.1"},"available":{"version":"45.2"}}`}
+	d.first = []api.Answer{{Status: api.StatusRunning, SnapshotID: "X"}, found}
+	if code := prepare(); code != 0 || !slices.Equal(d.calls, []string{looks, looks, loads}) {
+		t.Errorf("exit code %d, %q", code, d.calls)
+	}
+	d.first = []api.Answer{{Status: api.StatusFailed, Text: text.New("Güncelleme sunucusuna ulaşılamadı.", "The update server cannot be reached.")}}
+	if code := prepare(); code != 1 || !slices.Equal(d.calls, []string{looks}) || !strings.Contains(e.String(), "cannot be reached") {
+		t.Errorf("exit code %d, %q, %s", code, d.calls, e.String())
+	}
 	why = "the battery is low"
-	if code := a.Run(t.Context(), []string{"_prepare"}); code != 0 || len(d.calls) != 1 || !strings.Contains(o.String(), why) {
+	if code := prepare(); code != 0 || len(d.calls) != 0 || !strings.Contains(o.String(), why) {
 		t.Errorf("exit code %d, %q, %s", code, d.calls, o.String())
 	}
 }
