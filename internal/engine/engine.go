@@ -343,6 +343,9 @@ func (e *Engine) SetMode(ctx context.Context, by Caller, mode string, w Wait) (a
 	return e.submit(ctx, by, api.Request{Tool: "hale", Action: "mode", Args: map[string]string{"mode": mode}}, w, origin{inside: true})
 }
 
+// Rules is what the policy comes to for somebody.
+func (e *Engine) Rules(by Caller) api.Rules { return action.Rules(e.policy, e.admin(by)) }
+
 // Mode returns the mode in force.
 func (e *Engine) Mode() policy.Mode { return e.policy.Mode() }
 

@@ -102,6 +102,21 @@ type Progress struct {
 	ETA   uint64  `json:"eta"`  // seconds that are left, 0: nobody knows
 }
 
+// Rules is what the rules in force come to on this computer.
+type Rules struct {
+	Updates string `json:"updates"` // auto, off
+	Kinds   []Kind `json:"kinds"`
+}
+
+// Kind is one kind of action, and what happens to it in each mode: run, hold,
+// password or refuse.
+type Kind struct {
+	Title      text.T `json:"title"`
+	Locked     string `json:"locked"`
+	Hybrid     string `json:"hybrid"`
+	Autonomous string `json:"autonomous"`
+}
+
 // Row is one line of the approval screen.
 type Row struct {
 	Label text.T `json:"label"`

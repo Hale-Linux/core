@@ -45,6 +45,11 @@
       <arg name="mode" type="s" direction="in"/>
       <arg name="answer" type="s" direction="out"/>
     </method>
+    <!-- JSON object: whether new versions of the system are downloaded without being asked for, and
+         what happens to each kind of action in each mode when the caller asks for it. -->
+    <method name="GetRules">
+      <arg name="rules" type="s" direction="out"/>
+    </method>
     <!-- Locks at once, stops what runs and withdraws what waits. -->
     <method name="Lockdown"/>
     <signal name="EventsChanged"/>

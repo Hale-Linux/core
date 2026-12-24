@@ -72,6 +72,10 @@ const (
 	Refuse                  // never in this mode
 )
 
+func (v Verdict) String() string {
+	return [...]string{Run: "run", Hold: "hold", Password: "password", Refuse: "refuse"}[v]
+}
+
 // Decide is the table of CONTRACTS.md, section 3.2.
 func Decide(mode Mode, tier Tier) Verdict {
 	switch tier {

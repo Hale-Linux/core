@@ -176,3 +176,62 @@ func TestDownloadIsFollowed(t *testing.T) {
 		t.Errorf("got\n%s\nwant\n%s", strings.Join(news, "\n"), strings.Join(want, "\n"))
 	}
 }
+
+// Everything that can be asked for belongs to one kind, and the kinds say the same
+// as the table of the contract.
+func TestKinds(t *testing.T) {
+	where := map[string]int{}
+	for _, k := range kinds {
+		sentence(t, k.title)
+		for _, name := range k.actions {
+			if byName[name] == nil || byName[name].Internal {
+				t.Errorf("%s cannot be asked for", name)
+			}
+			where[name]++
+		}
+	}
+	for name, d := range byName {
+		if want := map[bool]int{true: 0, false: 1}[d.Internal]; where[name] != want {
+			t.Errorf("%s belongs to %d kinds, want %d", name, where[name], want)
+		}
+	}
+
+	f := newFake(t)
+	show := func(admin bool) string {
+		var b strings.Builder
+		r := Rules(f.Policy, admin)
+		fmt.Fprintln(&b, r.Updates)
+		for _, k := range r.Kinds {
+			fmt.Fprintf(&b, "%s: %s %s %s\n", k.Title.EN, k.Locked, k.Hybrid, k.Autonomous)
+		}
+		return b.String()
+	}
+	f.Policy.Tiers = map[string]policy.Tier{"sys_package_env.flatpak_install": policy.System, "sys_kde_control.theme_apply": policy.Read}
+	if got, want := show(true), `auto
+Looking and reading: run run run
+Installing and removing apps: refuse hold run
+Sound, display, looks, power: hold run run
+Running commands in a separate place: hold run run
+Making a restore point of your files: hold run run
+Services: refuse hold run
+Firewall: refuse hold run
+The version of the system: refuse hold run
+What cannot be undone or is protected: refuse password password
+`; got != want {
+		t.Errorf("for an administrator, with stricter rules for apps:\n%s", got)
+	}
+	f.Policy.Tiers = nil
+	if got, want := show(false), `auto
+Looking and reading: run run run
+Installing and removing apps: refuse refuse refuse
+Sound, display, looks, power: hold run run
+Running commands in a separate place: hold run run
+Making a restore point of your files: hold run run
+Services: refuse refuse refuse
+Firewall: refuse refuse refuse
+The version of the system: refuse refuse refuse
+What cannot be undone or is protected: refuse refuse refuse
+`; got != want {
+		t.Errorf("for somebody else:\n%s", got)
+	}
+}

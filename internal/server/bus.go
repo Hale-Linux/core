@@ -190,6 +190,17 @@ func (m methods) Lockdown(sender dbus.Sender) *dbus.Error {
 	return m.with(sender, true, func(ctx context.Context, by engine.Caller) error { return m.bus.server.Engine.Lockdown(ctx, by) })
 }
 
+func (m methods) GetRules(sender dbus.Sender) (string, *dbus.Error) {
+	var rules api.Rules
+	if err := m.with(sender, false, func(_ context.Context, by engine.Caller) error {
+		rules = m.bus.server.Engine.Rules(by)
+		return nil
+	}); err != nil {
+		return "", err
+	}
+	return encode(rules)
+}
+
 func (m methods) GetMode(dbus.Sender) (string, *dbus.Error) {
 	m.bus.server.touch()
 	return string(m.bus.server.Engine.Mode()), nil

@@ -177,6 +177,10 @@ func TestSystemBus(t *testing.T) {
 	if e := call(&mode, "GetMode"); e != "" || mode != "locked" {
 		t.Errorf("got %q, %s", mode, e)
 	}
+	var rules api.Rules
+	if e := call(&rules, "GetRules"); e != "" || rules.Updates != "auto" || len(rules.Kinds) < 5 || rules.Kinds[0].Locked != "run" || rules.Kinds[len(rules.Kinds)-1].Hybrid != "password" {
+		t.Errorf("got %+v, %s", rules, e)
+	}
 	r.With(func() { r.Away[worldtest.Deniz] = true })
 	for method, args := range map[string][]any{"Execute": {"{}"}, "Undo": {"x"}, "Retry": {"x"}, "Cancel": {"x"}, "SetMode": {"locked"}, "Lockdown": nil, "ShowApproval": nil} {
 		if e := call(nil, method, args...); e != "NotAllowed" {

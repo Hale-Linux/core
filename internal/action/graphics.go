@@ -14,8 +14,10 @@ import (
 	"github.com/Hale-Linux/core/internal/text"
 )
 
+const toolGraphics = "sys_gpu_model_orchestrator"
+
 var graphics = []*Def{
-	{Tool: "sys_gpu_model_orchestrator", Name: "gpu_telemetry", Tier: policy.Read, Plan: graphicsStatus},
+	{Tool: toolGraphics, Name: "gpu_telemetry", Tier: policy.Read, Plan: graphicsStatus},
 }
 
 // card is what the kernel says about a graphics card. Values that a driver does
@@ -52,7 +54,7 @@ func readNumber(name string) int64 {
 
 func graphicsStatus(_ context.Context, w *World, _ Call) (*Plan, error) {
 	return &Plan{Titles: looking("Ekran kartına bakılacak", "Look at the graphics card"), Undo: undoNil,
-		Do: func(ctx context.Context, _ func(text.T)) (Result, error) {
+		Do: func(ctx context.Context, _ Tell) (Result, error) {
 			cards := w.cards(ctx)
 			raw, err := json.Marshal(map[string]any{"cards": cards, "memory_total_mb": w.memory()})
 			return Result{Output: string(raw)}, err

@@ -201,7 +201,7 @@ func (e *Engine) decide(j *job, plan *action.Plan) (policy.Verdict, text.T) {
 		return policy.Refuse, plan.Refuse
 	}
 	tier := j.def.TierOf(e.policy, plan)
-	if (j.def.Admin || plan.Admin || tier == policy.System || tier == policy.Critical) && !e.admin(j.by) {
+	if j.def.ForAdmins(plan, tier) && !e.admin(j.by) {
 		return policy.Refuse, onlyAdmins
 	}
 	verdict := policy.Decide(e.policy.Mode(), tier)

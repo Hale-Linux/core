@@ -114,6 +114,8 @@ one that is younger than a week.
 * `ListEvents(u limit, x before) → s`, `ListPending() → s`: JSON arrays, newest first
 * `Undo(s event) → s`, `Cancel(s pending)`, `ShowApproval()`
 * `GetMode() → s`, `SetMode(s) → s`, `Lockdown()`
+* `GetRules() → s`: what 3.2 comes to on this computer, `{"updates": "auto | off", "kinds": [{"title":
+  {"tr", "en"}, "locked", "hybrid", "autonomous"}]}` with `run | hold | password | refuse` for each mode
 * `Execute(s request) → s`, `Retry(s event) → s`: the request and answer of 3.1, for programs of Hale
 * signals `EventsChanged()`, `PendingChanged(u count)`, `ModeChanged(s)`
 
