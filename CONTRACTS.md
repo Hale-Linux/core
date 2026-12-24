@@ -308,9 +308,14 @@ does not send any about these.
 * `hale-install run < plan.json` prints one JSON object per line:
 
 ```json
-{"step": "partition | format | system | configure | apps | finish", "state": "start | progress | done | failed",
+{"step": "partition | format | system | configure | memo | apps | finish", "state": "start | progress | done | failed",
  "overall": 0.42, "bytes": 0, "total": 0, "rate": 0, "eta": 0, "text": {"tr": "…", "en": "…"}, "log": "/run/hale/install.log"}
 ```
+
+* `hale-install newest < image.json` asks for at most 20 seconds whether the registry of `target` has a newer system
+  than the medium, and prints `{"state": "newer | same | unknown", "image": {…}, "bytes": 0}`. `image` goes into the plan;
+  its `spare` {`source`, `insecure`} is the one of the medium, taken when the newer one cannot be fetched.
+  It needs `/usr/share/pki/containers/hale.pub` on the medium: without the key the answer is `unknown`.
 
 `plan.json` (secrets only ever travel on stdin):
 
