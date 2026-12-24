@@ -436,8 +436,8 @@ and go back at any time. `hale-design` (repository `design`, `/usr/bin/hale-desi
 * **Protected parts** can look different but cannot go away, whatever is asked: the ring and the field (also with a strip on top, compact or
   floating), the way to the assistant (its key and the side panel), the stream with its take-back, network, sound, battery and notifications, the way to the settings,
   the word that says what the assistant is doing, and the way back to the default. The schema has no field that hides them. Limits keep them usable: strip at least 40 px high
-  and 0.35 opaque with its words readable, text scale 0.8 to 2, pointer at least 16 px. A key may change, never end up empty: the field and the panel always keep one, and
-  `Meta+Alt+Backspace` resets the design and belongs to nobody else. When somebody asks to remove a protected part, the answer says in one sentence why not and what can be
+  and 0.35 opaque with its words readable, text scale 0.8 to 2, pointer at least 16 px. A key may change, never end up empty: the field and the panel always keep one.
+  The way back to the default is a button in Hale Merkezi (page Görünüm / Look) that asks twice; no key does it. The state before is kept, so the reset itself can be taken back. When somebody asks to remove a protected part, the answer says in one sentence why not and what can be
   done instead (smaller, quieter, another place). When a protected part is missing at login because a layout is broken, the desktop puts it back; other widgets stay.
 * The approval screen, the lock and the login never take anything from here: they must look the same for everybody, so that nobody can imitate them.
 * `hale-design` writes `$XDG_CONFIG_HOME/hale/look.json`, the finished values for both moods with the names of `tokens.json`. `hale-session` passes it on as
@@ -445,6 +445,8 @@ and go back at any time. `hale-design` (repository `design`, `/usr/bin/hale-desi
 
 The assistant reaches it through `sys_kde_control` (tier `session`): `design_show`, `design_apply` (`design`: the JSON), `design_undo`, `design_reset` (`fields`),
 `design_palette` (`file`). haled runs `hale-design` as the person, the change appears in the flow in one sentence and can be taken back there.
+`design_reset` without `fields` takes everything back. The assistant asks the person in the chat first and sends it with `confirmed` `yes` only after a clear yes;
+without that haled changes nothing and answers with this rule. Single fields need no question.
 
 ## 9. The side panel
 
