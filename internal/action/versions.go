@@ -54,8 +54,16 @@ type images struct {
 	Newer    *image `json:"available,omitempty"`  // known, but not downloaded
 	Loaded   *image `json:"downloaded,omitempty"` // downloaded, but nothing starts it yet
 	GoesBack bool   `json:"goes_back"`            // the previous one starts after a restart
-	zone     *time.Location
+	// Returns is set when Next is no update: an older version was started from the
+	// boot menu, and the newer one comes back with the next restart.
+	Returns bool   `json:"returns,omitempty"`
+	first   *image // stands before the running one on the disk, whoever put it there
+	zone    *time.Location
 }
+
+// fromMenu reports whether an older version runs although the newer one still stands
+// first. Nobody chose that for good: it was started from the boot menu.
+func (i *images) fromMenu() bool { return i.first != nil && !i.GoesBack }
 
 // name is label for one of these versions. Those that carry the same name are told
 // apart by the time when they were made.
@@ -149,9 +157,19 @@ func readImages(ctx context.Context, w *World) (*images, error) {
 	if s.Booted.image() == nil {
 		return nil, problem("Bu bilgisayar Hale’nin güncelleme düzeniyle kurulmamış.", "This computer was not installed with Hale’s update system.", "bootc status has no booted image")
 	}
-	i := &images{Running: s.Booted.image(), Next: s.Staged.image(), Previous: s.Rollback.image(), GoesBack: s.RollbackQueued, Newer: offered(w, s.Booted, s.Staged, s.Rollback), zone: w.Now().Location()}
+	i := &images{Running: s.Booted.image(), Next: s.Staged.image(), Previous: s.Rollback.image(), Newer: offered(w, s.Booted, s.Staged, s.Rollback), zone: w.Now().Location()}
 	if s.Staged != nil && s.Staged.DownloadOnly {
 		i.Next, i.Loaded = nil, i.Next
+	}
+	if s.RollbackQueued && i.Previous != nil {
+		i.first = i.Previous
+		i.GoesBack = !i.first.after(i.Running)
+	}
+	if i.fromMenu() {
+		i.Previous = nil
+		if i.Next == nil {
+			i.Next, i.Returns = i.first, true
+		}
 	}
 	if i.Newer != nil && (i.Newer.Digest == i.Running.Digest || (i.Next != nil && i.Newer.Digest == i.Next.Digest)) {
 		i.Newer = nil
@@ -167,6 +185,8 @@ func (i *images) news() text.T {
 	switch {
 	case i.Newer != nil && !i.Newer.Older:
 		return text.New("Yeni bir sürüm var: %s.", "There is a new version: %s.").WithT(i.name(i.Newer))
+	case i.Returns:
+		return text.New("Önceki sürüm çalışıyor. Bilgisayarı yeniden başlatınca sürüm %s yine açılır.", "The previous version is running. Version %s starts again with the next restart.").WithT(i.name(i.Next))
 	case i.Next != nil:
 		return text.New("Sürüm %s hazır, bilgisayarı yeniden başlatınca geçer.", "Version %s is ready and starts with the next restart.").WithT(i.name(i.Next))
 	case i.Newer != nil:

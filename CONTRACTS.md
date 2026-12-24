@@ -142,6 +142,8 @@ next restart. If the server hands out another one, nothing is installed: the eve
 
 * `available` is what the server had when it was asked last. It has `"older": true` when it was not made after `running` and `next`, or when nobody can tell: such a
   version is never installed on its own, and for a person it is `critical`. One that somebody went back from or cancelled does not come on its own either, but the one after it does.
+* `"goes_back": true`: somebody chose `previous` for the next restart. `"returns": true`: an older version was started from the boot menu. `next` is then the newer one,
+  which starts again with the next restart, and `previous` is missing. `bootc_rollback` and undoing that update both stay with the version that runs.
 
 ### 3.3 System bus
 

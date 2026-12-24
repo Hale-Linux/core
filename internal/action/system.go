@@ -142,7 +142,10 @@ func download(ctx context.Context, w *World, tell Tell, uid uint32, i *images, w
 		return err
 	}
 	if got.Loaded == nil || got.Loaded.Digest != want.Digest {
-		err := dropWaiting(ctx, w)
+		var err error
+		if got.first == nil { // otherwise it stays: dropping it would change what starts next
+			err = dropWaiting(ctx, w, got)
+		}
 		if got.Loaded == nil {
 			return problem("Güncelleme hazırlanamadı, şimdiki sürüm aynen duruyor.", "The update could not be prepared. The current version is untouched.", got.json())
 		}
@@ -158,8 +161,14 @@ func download(ctx context.Context, w *World, tell Tell, uid uint32, i *images, w
 }
 
 // dropWaiting forgets a version that was downloaded and has not started yet.
-func dropWaiting(ctx context.Context, w *World) error {
-	_, err := w.Programs.Run(ctx, Program{Name: "drop-update", Args: []string{"/usr/bin/rpm-ostree", "cleanup", "--pending"}})
+func dropWaiting(ctx context.Context, w *World, i *images) error {
+	drop := []string{"/usr/bin/rpm-ostree", "cleanup", "--pending"}
+	if i.first != nil {
+		// That would delete every version before the running one, also the one that
+		// is no update. This puts the running one first and drops only the update.
+		drop = []string{"/usr/bin/bootc", "rollback"}
+	}
+	_, err := w.Programs.Run(ctx, Program{Name: "drop-update", Args: drop})
 	return err
 }
 
@@ -196,33 +205,61 @@ func dislike(w *World, digest string) {
 var goBackTitles = Titles{text.New("Önceki sürüme dönülecek", "The computer will go back a version"), text.New("Önceki sürüm hazırlanıyor", "Preparing the previous version"),
 	text.New("Önceki sürüm seçildi", "The previous version was chosen"), text.New("Önceki sürüme dönülemedi", "The computer could not go back a version"), text.New("Önceki sürüme dönülmedi", "The computer did not go back a version")}
 
+var dropsUpdate = row(labelCare, "Hazır bekleyen güncelleme iptal olur.", "The update that is waiting is dropped.")
+
 func imageRollback(ctx context.Context, w *World, _ Call) (*Plan, error) {
 	i, err := readImages(ctx, w)
 	if err != nil {
 		return nil, err
 	}
+	if i.fromMenu() {
+		return stay(w, i), nil
+	}
 	if i.Previous == nil {
-		return nil, problem("Dönülecek bir önceki sürüm yok.", "There is no previous version to go back to.", i.json())
+		return nil, noPrevious(i)
 	}
 	plan := &Plan{Titles: goBackTitles, Undo: undoYes}
 	if i.GoesBack {
 		plan.Nothing = text.New("Sürüm %s zaten seçili, bilgisayarı yeniden başlatınca geçer.", "Version %s is already chosen and starts with the next restart.").WithT(i.name(i.Previous))
 		return plan, nil
 	}
-	plan.Rows = []api.Row{{Label: labelChange, Text: text.New("Sürüm %s yerine %s açılır.", "Version %[2]s starts instead of %[1]s.").WithT(i.name(i.Running), i.name(i.Previous))},
-		row(labelHappens, "Sistem programları eski sürümüne döner. Dosyaların, uygulamaların, parolan ve ayarların kalır. Bilgisayarı yeniden başlatınca geçer.",
-			"The system’s programs go back to their older version. Your files, apps, password and settings stay. It starts with the next restart.")}
+	happens := row(labelHappens, "Sistem programları eski sürümüne döner. Dosyaların, uygulamaların, parolan ve ayarların kalır. Bilgisayarı yeniden başlatınca geçer.",
+		"The system’s programs go back to their older version. Your files, apps, password and settings stay. It starts with the next restart.")
+	if i.Previous.after(i.Running) { // somebody went back before and wants the newer one again
+		plan.Titles = useTitles.of(i.name(i.Previous))
+		happens = row(labelHappens, "Dosyaların, uygulamaların, parolan ve ayarların kalır. Bilgisayarı yeniden başlatınca geçer.", "Your files, apps, password and settings stay. It starts with the next restart.")
+	}
+	plan.Rows = []api.Row{{Label: labelChange, Text: text.New("Sürüm %s yerine %s açılır.", "Version %[2]s starts instead of %[1]s.").WithT(i.name(i.Running), i.name(i.Previous))}, happens}
 	if i.Next != nil {
-		plan.Rows = append(plan.Rows, row(labelCare, "Hazır bekleyen güncelleme iptal olur.", "The update that is waiting is dropped."))
+		plan.Rows = append(plan.Rows, dropsUpdate)
 	}
 	plan.Do = func(ctx context.Context, _ Tell) (Result, error) {
 		if err := takeAlong(ctx, w, i.Previous); err != nil {
 			return Result{}, err
 		}
-		return swapImages(ctx, w, true, text.New("Bilgisayarı yeniden başlatınca sürüm %s geçer.", "Version %s starts with the next restart.").WithT(i.name(i.Previous)),
+		return swapImages(ctx, w, true, i.drops(w), text.New("Bilgisayarı yeniden başlatınca sürüm %s geçer.", "Version %s starts with the next restart.").WithT(i.name(i.Previous)),
 			back(toolPackages, "bootc_undo_rollback", map[string]string{"digest": i.Running.Digest}))
 	}
 	return plan, nil
+}
+
+func noPrevious(i *images) error {
+	return problem("Dönülecek bir önceki sürüm yok.", "There is no previous version to go back to.", i.json())
+}
+
+// stay keeps the older version that runs after somebody started it from the boot
+// menu. bootc would call that going back once more: it puts the running one first.
+func stay(w *World, i *images) *Plan {
+	plan := &Plan{Titles: useTitles.of(i.name(i.Running)), Undo: undoYes,
+		Rows: []api.Row{{Label: labelChange, Text: text.New("Sürüm %s artık kendiliğinden açılmaz, bilgisayar %s ile devam eder.", "Version %s does not start by itself any more, the computer stays with %s.").WithT(i.name(i.first), i.name(i.Running))}}}
+	if !i.Returns {
+		plan.Rows = append(plan.Rows, dropsUpdate)
+	}
+	plan.Do = func(ctx context.Context, _ Tell) (Result, error) {
+		return swapImages(ctx, w, false, i.drops(w), text.New("Bilgisayar sürüm %s ile devam ediyor.", "The computer stays with version %s.").WithT(i.name(i.Running)),
+			back(toolPackages, "bootc_undo_rollback", map[string]string{"digest": i.first.Digest}))
+	}
+	return plan
 }
 
 // takeAlong brings people, passwords and settings into the version that is about to
@@ -239,19 +276,30 @@ func takeAlong(ctx context.Context, w *World, to *image) error {
 	return nil
 }
 
-// swapImages exchanges the current and the previous version and checks the result.
-func swapImages(ctx context.Context, w *World, goesBack bool, detail text.T, undo *api.Request) (Result, error) {
+// drops is what does not come back on its own when the order of the versions changes:
+// an update that waits is dropped by that, and otherwise it is the same as before.
+func (i *images) drops(w *World) string {
+	if i.Next != nil && !i.Returns {
+		return i.Next.Digest
+	}
+	return unwanted(w)
+}
+
+// swapImages exchanges the running and the other version and checks whether the other
+// one stands first now.
+func swapImages(ctx context.Context, w *World, other bool, drops string, detail text.T, undo *api.Request) (Result, error) {
 	_, err := w.Programs.Run(ctx, Program{Name: "bootc-rollback", Args: []string{"/usr/bin/bootc", "rollback"}})
 	var now *images
 	if err == nil {
 		now, err = readImages(ctx, w)
 	}
-	if err == nil && now.GoesBack != goesBack {
+	if err == nil && (now.first != nil) != other {
 		err = errors.New("the order did not change: " + now.json())
 	}
 	if err != nil {
 		return Result{}, failure(err, "Sürüm değiştirilemedi, şimdiki sürüm aynen duruyor.", "The version was not changed. The current one is untouched.")
 	}
+	dislike(w, drops)
 	return Result{Output: now.json(), Detail: detail, Back: undo}, nil
 }
 
@@ -262,6 +310,8 @@ func imageUndoUpgrade(ctx context.Context, w *World, c Call) (*Plan, error) {
 		return nil, err
 	}
 	switch want := c.Args["digest"]; {
+	case i.Returns && i.Next.Digest == want:
+		return stay(w, i), nil
 	case i.Next != nil && i.Next.Digest == want:
 		return &Plan{Undo: undoNo,
 			Titles: Titles{text.New("Bekleyen güncelleme iptal edilecek", "The waiting update will be dropped"), text.New("Bekleyen güncelleme iptal ediliyor", "Dropping the waiting update"),
@@ -269,7 +319,7 @@ func imageUndoUpgrade(ctx context.Context, w *World, c Call) (*Plan, error) {
 				text.New("Bekleyen güncelleme iptal edilmedi", "The waiting update was not dropped")},
 			Rows: []api.Row{{Label: labelChange, Text: text.New("Sürüm %s açılmaz, bilgisayar %s ile devam eder.", "Version %s will not start, the computer stays with %s.").WithT(i.name(i.Next), i.name(i.Running))}},
 			Do: func(ctx context.Context, _ Tell) (Result, error) {
-				err := dropWaiting(ctx, w)
+				err := dropWaiting(ctx, w, i)
 				var now *images
 				if err == nil {
 					now, err = readImages(ctx, w)
@@ -283,11 +333,16 @@ func imageUndoUpgrade(ctx context.Context, w *World, c Call) (*Plan, error) {
 				dislike(w, want)
 				return Result{Output: now.json(), Detail: text.New("Bilgisayar sürüm %s ile devam ediyor.", "The computer stays with version %s.").WithT(now.name(now.Running))}, nil
 			}}, nil
+	case i.Running.Digest == want && i.fromMenu():
+		return nil, noPrevious(i)
 	case i.Running.Digest == want:
 		return imageRollback(ctx, w, c)
 	}
 	return nil, problem("Bu sürüm artık kullanılmıyor, geri alınacak bir şey yok.", "This version is no longer in use, there is nothing to undo.", i.json())
 }
+
+var useTitles = Titles{text.New("Sürüm %s kullanılacak", "Version %s will be used"), text.New("Sürüm %s hazırlanıyor", "Preparing version %s"),
+	text.New("Sürüm %s seçildi", "Version %s was chosen"), text.New("Sürüm %s seçilemedi", "Version %s could not be chosen"), text.New("Sürüm %s seçilmedi", "Version %s was not chosen")}
 
 func imageUndoRollback(ctx context.Context, w *World, c Call) (*Plan, error) {
 	i, err := readImages(ctx, w)
@@ -295,20 +350,16 @@ func imageUndoRollback(ctx context.Context, w *World, c Call) (*Plan, error) {
 		return nil, err
 	}
 	want := c.Args["digest"]
-	stays := i.Running.Digest == want && i.GoesBack
-	if !stays && (i.Previous == nil || i.Previous.Digest != want) {
+	stays, target := i.Running.Digest == want, i.Previous
+	switch {
+	case stays && i.first == nil, i.first != nil && i.first.Digest == want:
+		return &Plan{Titles: goBackTitles, Undo: undoNo, Nothing: text.New("Zaten öyle.", "It is already so.")}, nil
+	case stays:
+		target = i.Running
+	case target == nil || target.Digest != want:
 		return nil, problem("Bu sürüm artık bilgisayarda yok.", "This version is no longer on the computer.", i.json())
 	}
-	if i.Running.Digest == want && !i.GoesBack || !stays && i.GoesBack {
-		return &Plan{Titles: goBackTitles, Undo: undoNo, Nothing: text.New("Zaten öyle.", "It is already so.")}, nil
-	}
-	target := i.Running
-	if !stays {
-		target = i.Previous
-	}
-	return &Plan{Undo: undoNo,
-		Titles: Titles{text.New("Sürüm %s kullanılacak", "Version %s will be used"), text.New("Sürüm %s hazırlanıyor", "Preparing version %s"),
-			text.New("Sürüm %s seçildi", "Version %s was chosen"), text.New("Sürüm %s seçilemedi", "Version %s could not be chosen"), text.New("Sürüm %s seçilmedi", "Version %s was not chosen")}.of(i.name(target)),
+	return &Plan{Undo: undoNo, Titles: useTitles.of(i.name(target)),
 		Rows: []api.Row{row(labelHappens, "Bilgisayarı yeniden başlatınca geçer.", "It starts with the next restart.")},
 		Do: func(ctx context.Context, _ Tell) (Result, error) {
 			if !stays {
@@ -316,6 +367,6 @@ func imageUndoRollback(ctx context.Context, w *World, c Call) (*Plan, error) {
 					return Result{}, err
 				}
 			}
-			return swapImages(ctx, w, !stays, text.New("Bilgisayarı yeniden başlatınca sürüm %s açılır.", "Version %s starts with the next restart.").WithT(i.name(target)), nil)
+			return swapImages(ctx, w, !stays, "", text.New("Bilgisayarı yeniden başlatınca sürüm %s açılır.", "Version %s starts with the next restart.").WithT(i.name(target)), nil)
 		}}, nil
 }
