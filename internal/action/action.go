@@ -15,6 +15,7 @@ import (
 	"github.com/Hale-Linux/core/internal/api"
 	"github.com/Hale-Linux/core/internal/policy"
 	"github.com/Hale-Linux/core/internal/text"
+	"github.com/Hale-Linux/core/internal/words"
 )
 
 // Def describes one kind of action.
@@ -262,5 +263,5 @@ func row(label text.T, tr, en string) api.Row { return api.Row{Label: label, Tex
 var (
 	undoYes = api.PendingUndo{Possible: true, Text: text.New("Evet, Akış’tan geri alabilirsin.", "Yes, from the flow.")}
 	undoNo  = api.PendingUndo{Text: text.New("Hayır, geri alınamaz.", "No, this cannot be undone.")}
-	undoNil = api.PendingUndo{Text: text.New("Gerek yok, hiçbir ayar değişmiyor.", "Not needed, no setting changes.")}
+	undoNil = api.PendingUndo{Text: words.NoUndoNeeded}
 )
