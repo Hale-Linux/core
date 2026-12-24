@@ -45,30 +45,32 @@ func main() {
 	os.Exit(code)
 }
 
-// notNow says why the system is not updated on its own at the moment.
-func notNow(ctx context.Context) string {
+// notNow says why the system is not updated on its own at the moment, and whether it
+// may look for a new version all the same. That takes some fifty kilobytes. Somebody
+// who only has the connection of a phone would otherwise never hear of one.
+func notNow(ctx context.Context) (why string, look bool) {
 	rules, problem, err := policy.Load("/usr/share/hale/policy.json", "/etc/hale/policy.json")
 	switch {
 	case err != nil:
-		return err.Error()
+		return err.Error(), false
 	case problem != nil:
-		return problem.Error()
+		return problem.Error(), false
 	case rules.Updates != "auto":
-		return "updates are only made when somebody asks for them"
-	case moment.LowBattery("/"):
-		return "the battery is low"
+		return "updates are only made when somebody asks for them", false
 	}
 	conn, err := dbus.ConnectSystemBus()
 	if err != nil {
-		return err.Error()
+		return err.Error(), false
 	}
 	switch online, costly := moment.Network(ctx, conn); {
 	case !online:
-		return "no internet"
+		return "no internet", false
 	case costly:
-		return "the internet connection costs by the byte"
+		return "the internet connection costs by the byte", true
+	case moment.LowBattery("/"):
+		return "the battery is low", true
 	}
-	return ""
+	return "", true
 }
 
 func terminal(f *os.File) bool {

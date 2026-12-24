@@ -55,8 +55,8 @@ type App struct {
 	System   func() (System, error)
 	Session  func() (Session, error)
 	// NotNow says why a new version shall not be downloaded without being asked
-	// for, or nothing when it may be.
-	NotNow func(context.Context) string
+	// for, or nothing when it may be; and whether one may at least look for it.
+	NotNow func(context.Context) (why string, look bool)
 }
 
 // Exit codes.

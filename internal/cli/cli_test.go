@@ -269,10 +269,10 @@ func TestQuestionBeforeUndo(t *testing.T) {
 
 func TestPrepare(t *testing.T) {
 	const looks, loads = "sys_package_env.bootc_check", "sys_package_env.bootc_upgrade"
-	why := ""
+	why, look := "", true
 	d := &desk{answer: api.Answer{Status: api.StatusOK, Output: `{"running":{}}`, Text: text.New("Sistem güncel, sürüm 45.", "")}}
 	var o, e bytes.Buffer
-	a := App{Out: &o, Err: &e, Lang: "en", System: func() (System, error) { return d, nil }, NotNow: func(context.Context) string { return why }}
+	a := App{Out: &o, Err: &e, Lang: "en", System: func() (System, error) { return d, nil }, NotNow: func(context.Context) (string, bool) { return why, look }}
 	prepare := func() int { d.calls = nil; return a.Run(t.Context(), []string{"_prepare"}) }
 	if code := prepare(); code != 0 || !slices.Equal(d.calls, []string{looks}) { // nothing new, and no event about that
 		t.Errorf("exit code %d, %q", code, d.calls)
@@ -310,7 +310,12 @@ func TestPrepare(t *testing.T) {
 			t.Errorf("remote %t: exit code %d, %q", remote, code, d.calls)
 		}
 	}
-	why = "the battery is low"
+	// With the connection of a phone it looks, so that people hear of a new version, and downloads nothing.
+	why, d.first = "the internet connection costs by the byte", []api.Answer{found}
+	if code := prepare(); code != 0 || !slices.Equal(d.calls, []string{looks}) || !strings.Contains(o.String(), "there is a new version, but not now: "+why) {
+		t.Errorf("exit code %d, %q, %s", code, d.calls, o.String())
+	}
+	why, look = "no internet", false
 	if code := prepare(); code != 0 || len(d.calls) != 0 || !strings.Contains(o.String(), why) {
 		t.Errorf("exit code %d, %q, %s", code, d.calls, o.String())
 	}

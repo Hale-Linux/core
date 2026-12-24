@@ -233,7 +233,8 @@ func (a *App) prepare(ctx context.Context) error {
 // fetch downloads a new version when nobody asked for it, at a good moment. It
 // starts with the next restart, and it can be taken back like everything else.
 func (a *App) fetch(ctx context.Context) error {
-	if why := a.NotNow(ctx); why != "" {
+	why, look := a.NotNow(ctx)
+	if !look {
 		fmt.Fprintln(a.Out, "not now:", why)
 		return nil
 	}
@@ -259,6 +260,10 @@ func (a *App) fetch(ctx context.Context) error {
 	}
 	if answer.Status != api.StatusOK || json.Unmarshal([]byte(answer.Output), &found) != nil || found.Newer == nil {
 		return a.see(ctx, s, answer)
+	}
+	if why != "" { // Hale Center shows it and offers to download it
+		fmt.Fprintln(a.Out, "there is a new version, but not now:", why)
+		return nil
 	}
 	return a.request(ctx, nil, "bootc_upgrade", "")
 }
