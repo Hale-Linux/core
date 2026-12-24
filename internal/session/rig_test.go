@@ -192,6 +192,8 @@ func (d *desk) Answered(id, kind, s string) {
 	}
 }
 
+func (d *desk) flowChanges() int { d.mu.Lock(); defer d.mu.Unlock(); return d.flows }
+
 func (d *desk) FlowChanged() { d.mu.Lock(); defer d.mu.Unlock(); d.flows++ }
 
 func (d *desk) view() View { d.mu.Lock(); defer d.mu.Unlock(); return d.last }

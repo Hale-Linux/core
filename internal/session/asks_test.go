@@ -229,9 +229,9 @@ func TestFlowIsMerged(t *testing.T) {
 	if err := r.Retry("OLD"); err != nil || !strings.HasSuffix(r.haled.called(), "retry OLD") {
 		t.Errorf("retry: %v", err)
 	}
-	flows := r.desk.flows
+	flows := r.desk.flowChanges()
 	r.haled.hear("EventsChanged", 0)
-	r.soon("the desktop hears about it", func() bool { r.desk.mu.Lock(); defer r.desk.mu.Unlock(); return r.desk.flows > flows })
+	r.soon("the desktop hears about it", func() bool { return r.desk.flowChanges() > flows })
 }
 
 func TestMoodIsFollowed(t *testing.T) {

@@ -41,6 +41,10 @@ type Client struct {
 	conn       *dbus.Conn
 	app, entry string
 
+	// showing is held until the desktop has given a message its number, which can
+	// take long while it starts. A choice may be heard of before that.
+	showing sync.Mutex
+
 	mu      sync.Mutex
 	hears   bool
 	waiting map[uint32]func(action, token string)
@@ -57,9 +61,8 @@ func New(conn *dbus.Conn, app, entry string) *Client {
 // a person chooses, at most once, and a token with which a window may come to the
 // front, if the desktop gives one.
 func (c *Client) Show(ctx context.Context, m Message, chosen func(action, token string)) (uint32, error) {
-	// The lock is held until the id is known: the choice may come very soon.
-	c.mu.Lock()
-	defer c.mu.Unlock()
+	c.showing.Lock()
+	defer c.showing.Unlock()
 	if err := c.listen(ctx); err != nil {
 		return 0, err
 	}
@@ -80,7 +83,9 @@ func (c *Client) Show(ctx context.Context, m Message, chosen func(action, token 
 		return 0, err
 	}
 	if len(m.Actions) > 0 && chosen != nil {
+		c.mu.Lock()
 		c.waiting[id] = chosen
+		c.mu.Unlock()
 	}
 	return id, nil
 }
@@ -98,8 +103,23 @@ func (c *Client) Close(ctx context.Context, id uint32) error {
 	return c.conn.Object(name, path).CallWithContext(ctx, name+".CloseNotification", dbus.FlagNoAutoStart, id).Err
 }
 
-// listen begins to hear about messages when the first one is shown. The caller
-// holds the lock.
+// ours tells whether a message is one of these. The answer waits for a message
+// that is just being shown.
+func (c *Client) ours(id uint32) bool {
+	known := func() bool {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		return c.waiting[id] != nil
+	}
+	if known() {
+		return true
+	}
+	c.showing.Lock()
+	defer c.showing.Unlock()
+	return known()
+}
+
+// listen begins to hear about messages when the first one is shown.
 func (c *Client) listen(ctx context.Context) error {
 	if c.hears {
 		return nil
@@ -112,35 +132,34 @@ func (c *Client) listen(ctx context.Context) error {
 	c.conn.Signal(signals)
 	go func() {
 		for s := range signals {
-			if s.Path != path || len(s.Body) < 2 {
-				continue
-			}
-			id, ok := s.Body[0].(uint32)
-			if !ok {
-				continue
-			}
-			switch s.Name {
-			case name + ".ActivationToken": // comes just before the choice
-				if token, ok := s.Body[1].(string); ok {
-					c.mu.Lock()
-					if _, ours := c.waiting[id]; ours {
-						c.tokens[id] = token
-					}
-					c.mu.Unlock()
-				}
-			case name + ".ActionInvoked":
-				if key, ok := s.Body[1].(string); ok {
-					c.chosen(id, key)
-				}
-			case name + ".NotificationClosed":
-				c.mu.Lock()
-				delete(c.waiting, id)
-				delete(c.tokens, id)
-				c.mu.Unlock()
-			}
+			c.hear(s)
 		}
 	}()
 	return nil
+}
+
+func (c *Client) hear(s *dbus.Signal) {
+	if s.Path != path || len(s.Body) < 2 {
+		return
+	}
+	id, ok := s.Body[0].(uint32)
+	if !ok || !c.ours(id) {
+		return
+	}
+	said, _ := s.Body[1].(string)
+	switch s.Name {
+	case name + ".ActivationToken": // comes just before the choice
+		c.mu.Lock()
+		c.tokens[id] = said
+		c.mu.Unlock()
+	case name + ".ActionInvoked":
+		c.chosen(id, said)
+	case name + ".NotificationClosed":
+		c.mu.Lock()
+		delete(c.waiting, id)
+		delete(c.tokens, id)
+		c.mu.Unlock()
+	}
 }
 
 func (c *Client) chosen(id uint32, key string) {

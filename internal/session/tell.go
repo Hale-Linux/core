@@ -37,8 +37,10 @@ func (l *Live) seen(since time.Time) bool {
 	return l.looked.After(since)
 }
 
+// tell shows a message. The desktop gets time to start before it answers: a
+// message whose number is not known would stay, and its buttons would do nothing.
 func (l *Live) tell(key string, m notify.Message, chosen func(action, token string)) {
-	ctx, cancel := context.WithTimeout(l.ctx, busLimit)
+	ctx, cancel := context.WithTimeout(l.ctx, 2*time.Minute)
 	defer cancel()
 	shown, err := l.Notices.Show(ctx, m, chosen)
 	if err != nil {
@@ -61,11 +63,13 @@ func (l *Live) forget(key string) {
 	if !ok {
 		return
 	}
-	ctx, cancel := context.WithTimeout(l.ctx, busLimit)
-	defer cancel()
-	if err := l.Notices.Close(ctx, shown); err != nil {
-		l.Log.Info("a message was gone already", "error", err)
-	}
+	l.later(0, func() { // nothing waits for the desktop
+		ctx, cancel := context.WithTimeout(l.ctx, busLimit)
+		defer cancel()
+		if err := l.Notices.Close(ctx, shown); err != nil {
+			l.Log.Info("a message was gone already", "error", err)
+		}
+	})
 }
 
 func (l *Live) action(key string, label text.T) notify.Action {
