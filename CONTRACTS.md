@@ -279,13 +279,30 @@ end, with the whole answer, `error` the end, with a sentence that says what did 
 `Current()`:
 
 ```json
-{"id": "…", "ask": "wifi sürekli kopuyor, bak bakalım",
+{"id": "…", "chat": "…", "ask": "wifi sürekli kopuyor, bak bakalım",
  "state": "working | waiting | done | failed | cancelled", "answer": "…",
  "steps": [{"name": "Kayıtları okudu", "found": "7 kez kopmuş", "state": "done | working | failed"}],
  "pending": {"id": "…", "title": "…", "text": "…", "where": "here | approval"} | null}
 ```
 
 `where` says how to answer: `here` with `Decide`, `approval` on the approval screen.
+
+**Chats.** A question of the field goes on in the last chat only for a short while:
+
+* `Ask(text)` goes on in the chat of the last request when less than two minutes have passed since it ended (its
+  answer arrived, or it failed) and otherwise begins a new one. While a request works or waits, the time does not run.
+* When the text begins with the word `devam` or `continue` (any case; a comma or colon may follow), it goes on in the
+  last chat however old it is, also after a restart, and the word is not sent. The word alone sends nothing: it makes the last chat the
+  one the next `Ask` goes on with and returns an empty id.
+* Property `Chat` s: the id of the chat that the next `Ask` goes on with, empty when a new one begins. `ChatTitle` s: its title.
+* `AskIn(s chat, s text, as pictures) → s id` asks in a chat that was chosen; an empty `chat` begins a new one. The
+  two minutes and the word have no meaning here. `pictures` are absolute paths of at most 4 files of the person (PNG, JPEG, WebP, 20 MB each).
+* `Chats(i limit) → s`: JSON array, newest first, without chats that hold no message:
+  `[{"id", "title", "time": ms, "messages": 12, "current": true}]`
+* `History(s chat) → s`: `{"id", "title", "messages": [{"from": "you | memo", "text", "time": ms, "pictures": ["/path"], "steps": [{"name", "found", "state"}]}]}`,
+  the newest 100, oldest first. A running request is not in it; `Current()` has it, and says in `chat` where it belongs.
+* `OpenChat(s chat)` shows it in the window of the assistant. `DeleteChat(s chat)` removes it for good.
+* Signal `ChatsChanged()`. The assistant itself gets `NotAllowed` for all of these.
 
 In `Flow` a request to the assistant is an event with `actor` `memo`, `tool` `ask`, an empty `undo`, the
 request as `title` and the first sentences of the answer as `detail`.
@@ -323,12 +340,17 @@ does not send any about these.
 {"version": 1, "language": "tr", "locale": "tr_TR.UTF-8", "timezone": "Europe/Istanbul",
  "keyboard": {"layout": "tr", "variant": ""},
  "disk": {"mode": "erase | alongside", "path": "/dev/vda", "start": 0, "size": 0, "encrypt": false, "passphrase": ""},
- "user": {"name": "deniz", "full_name": "Deniz Kaya", "password": "…", "autologin": false},
+ "user": {"name": "deniz", "full_name": "Deniz Kaya", "password": "…", "autologin": false, "picture": "tutulma"},
+ "look": "auto | night | day",
  "hostname": "hale", "apps": ["org.mozilla.firefox"],
  "memo": {"mode": "free | key | subscription | local | agents | later", "provider": "", "api_key": "", "model": "",
           "service": "", "agents": [], "state": {}},
  "image": {"source": "docker://ghcr.io/hale-linux/hale:45", "target": "ghcr.io/hale-linux/hale:45", "insecure": false}}
 ```
+
+`picture` is the name of one of the pictures in `/usr/share/hale/avatars/NAME.png` (512x512, part of `brand`; `index.json` there has their
+order and names, `[{"name", "tr", "en"}]`) or missing. `look` is what the person chose or saw in the installer: whoever installs in the
+dark gets a dark desktop. Missing means `night`.
 
 `memo` goes to `/usr/lib/memo/setup` as it is; the choices and ids are in its `setup.json`.
 
@@ -351,6 +373,9 @@ keyboard and time zone, hands `memo` to the assistant's setup, labels what the i
 `/var`, then deletes the file.
 
 * The person is an administrator (`wheel`) with the shell of the system (`fish`).
+* `picture` is copied to `/var/lib/AccountsService/icons/NAME` (0644, with the entry `Icon=` in `/var/lib/AccountsService/users/NAME`),
+  where the login screen, Plasma and the settings look for it. A picture that is missing or broken is no error: the ring stays empty.
+* `look` is written into the person's settings before the first login, so that the first picture of the desktop has it already.
 * `autologin` is written into the settings of `greetd` and of `plasmalogin`, whichever starts.
 * The place of the time zone goes to `/etc/hale/xdg/knighttimerc`, for the times of night and day.
 * `apps` go to `/var/lib/hale/apps.json`. `hale-apps.service` installs them when there is a network,
@@ -371,3 +396,52 @@ keyboard and time zone, hands `memo` to the assistant's setup, labels what the i
 * `memo gui [--chat ID]` shows the window, with `XDG_ACTIVATION_TOKEN` from whoever was clicked.
 * The assistant sends what the person typed as `reason` (3.1): it appears on the approval screen as the
   reason that Memo gave, and connects requests of one task.
+
+## 8. The design of a person
+
+A person can change how Hale looks and behaves by talking about it, with a picture of a desktop that they like, or in the settings,
+and go back at any time. `hale-design` (repository `design`, `/usr/bin/hale-design`) does it, as the person and without root.
+
+* **Only what differs is kept**: `~/.config/hale/design.json` holds the choices of the person and nothing else. The settings of KDE, the
+  terminal and so on are made from the defaults of the running Hale plus these choices. So an update of Hale brings new defaults
+  for everything that the person did not touch and leaves the rest alone. `hale-design refresh` does that at login when the version of
+  the system or of a default has changed (user unit `hale-design.service`).
+* What the person set outside, in KDE's settings or by editing a file, wins and is never overwritten by `refresh`: only values that
+  `hale-design` wrote itself and that still are as it wrote them are its own.
+* Every change keeps the state before it, 30 of them, in `~/.local/state/hale/design/`. A change happens as a whole or not at all.
+
+`design.json`, every field optional; `hale-design schema` prints the whole schema with limits and is what the assistant reads:
+
+```json
+{"version": 1, "name": "Mavi gece",
+ "look": "auto | night | day",
+ "colors": {"night": {"ground": "#…", "sheet": "#…", "text": "#…", "accent": "#…", "ring": "#…"}, "day": {}},
+ "fonts": {"text": "Inter", "heading": "…", "mono": "JetBrains Mono", "scale": 1.0},
+ "wallpaper": {"kind": "sky | picture | color", "name": "HaleEclipse", "file": "/home/…", "color": "#…", "halo": true},
+ "strip": {"position": "bottom | top", "width": "full | compact", "floating": false, "height": 56, "opacity": 1.0, "clock": "24h | 12h", "date": false,
+           "apps": ["org.mozilla.firefox.desktop"], "marks": "color | line"},
+ "windows": {"radius": 5, "border": 1, "gaps": 0, "buttons": "right | left", "titlebar": true, "opacity": 1.0, "blur": false},
+ "terminal": {"colors": {"background": "#…", "foreground": "#…", "normal": [], "bright": []}, "font": "…", "size": 11, "opacity": 1.0, "padding": 12, "prompt": "hale | short | plain"},
+ "icons": "Hale-dark", "cursor": {"theme": "…", "size": 24},
+ "motion": "normal | fast | off",
+ "keys": {"field": "Meta", "panel": "Meta+M", "stream": "Meta+A", "calendar": "Meta+C", "terminal": "Meta+Return", "close": "Alt+F4",
+          "app:org.mozilla.firefox.desktop": "Meta+B"}}
+```
+
+* Colours that were not given are derived. Text that could not be read on its ground (contrast below 4.5) is corrected, and the answer says so.
+* `hale-design apply < part.json` lays a part over what there is (`null` takes a field back to the default) and prints
+  `{"ok": true, "changed": ["colors.night.accent"], "notes": [{tr,en}], "id": "…"}` or `{"ok": false, "errors": [{"field", "text"}]}`.
+  `--dry-run` only checks. `show` prints choices and result, `undo [ID]`, `reset [FIELD…]`, `history`, `save NAME`, `load NAME`, `list`,
+  `palette PICTURE` prints the main colours of a picture with their share and place.
+* The approval screen, the lock and the login never take anything from here: they must look the same for everybody, so that nobody can imitate them.
+* `hale-design` writes `$XDG_CONFIG_HOME/hale/look.json`, the finished values for both moods with the names of `tokens.json`. `hale-session` passes it on as
+  property `Look` s, with change signal; it is empty without a design. The desktop takes its colours, sizes and the strip from there, live.
+
+The assistant reaches it through `sys_kde_control` (tier `session`): `design_show`, `design_apply` (`design`: the JSON), `design_undo`, `design_reset` (`fields`),
+`design_palette` (`file`). haled runs `hale-design` as the person, the change appears in the flow in one sentence and can be taken back there.
+
+## 9. The side panel
+
+`Meta+M` opens and closes a sheet on the left edge of the screen in which one talks to the assistant: the chat, a list of chats to change between with the pointer, a new
+chat, pictures by paste, drop or choice. It is part of the desktop (`desktop`), talks only to `org.halelinux.Session1` (`AskIn`, `Chats`, `History`) and
+leaves what is open usable. Escape closes it; what was written stays.
