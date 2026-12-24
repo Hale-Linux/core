@@ -1,0 +1,30 @@
+[Unit]
+Description=Install the applications that were chosen during installation
+Documentation=https://github.com/Hale-Linux/core
+ConditionPathExists=/var/lib/hale/apps.json
+# Nobody waits for it: first the desktop, then the downloads.
+After=graphical.target dbus.socket
+
+[Service]
+Type=exec
+ExecStart=/usr/libexec/hale/hale-firstboot apps
+Restart=on-failure
+RestartSec=5min
+Nice=10
+ProtectSystem=strict
+ReadWritePaths=/var/lib/hale
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectControlGroups=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=graphical.target

@@ -1,0 +1,48 @@
+# Started by its sockets and by the bus when somebody needs it. It leaves again
+# after a few minutes without work.
+[Unit]
+Description=Changes this computer, with your approval
+Documentation=https://github.com/Hale-Linux/core
+Requires=haled.socket haled-approve.socket
+After=haled.socket haled-approve.socket dbus.socket hale-restore.service
+
+[Service]
+Type=notify
+ExecStart=/usr/libexec/hale/haled
+Sockets=haled.socket haled-approve.socket
+Restart=on-failure
+RestartSec=1
+TimeoutStopSec=45
+OOMScoreAdjust=-300
+MemoryHigh=64M
+MemoryMax=256M
+UMask=0077
+
+StateDirectory=hale
+StateDirectoryMode=0755
+ConfigurationDirectory=hale
+ConfigurationDirectoryMode=0755
+
+# Whatever changes the computer becomes a unit of its own. In here is only what
+# decides and looks: it writes to its own two folders and nowhere else.
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+# To look with the rights of a person, to end what takes too long, and to see
+# which program asks.
+CapabilityBoundingSet=CAP_SETUID CAP_SETGID CAP_KILL CAP_DAC_READ_SEARCH CAP_SYS_PTRACE

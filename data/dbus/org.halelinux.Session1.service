@@ -1,0 +1,4 @@
+[D-BUS Service]
+Name=org.halelinux.Session1
+Exec=/usr/libexec/hale/hale-session
+SystemdService=hale-session.service

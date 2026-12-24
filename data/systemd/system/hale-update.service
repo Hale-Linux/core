@@ -1,0 +1,23 @@
+[Unit]
+Description=Prepare a new version of the system
+Documentation=https://github.com/Hale-Linux/core
+After=dbus.socket
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/hale _prepare
+TimeoutStartSec=3h
+Nice=10
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectControlGroups=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+CapabilityBoundingSet=

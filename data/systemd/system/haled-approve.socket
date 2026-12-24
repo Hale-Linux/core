@@ -1,0 +1,11 @@
+[Unit]
+Description=Answers from the approval screen
+Documentation=https://github.com/Hale-Linux/core
+PartOf=haled.socket
+
+[Socket]
+ListenStream=/run/hale/approve.sock
+SocketMode=0600
+DirectoryMode=0755
+FileDescriptorName=screens
+Service=haled.service

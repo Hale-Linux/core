@@ -1,0 +1,26 @@
+[Unit]
+Description=Tells the desktop what the assistant is doing
+Documentation=https://github.com/Hale-Linux/core
+PartOf=graphical-session.target
+After=graphical-session-pre.target
+
+[Service]
+Type=dbus
+BusName=org.halelinux.Session1
+ExecStart=/usr/libexec/hale/hale-session
+Restart=on-failure
+RestartSec=1
+Slice=session.slice
+MemoryHigh=64M
+MemoryMax=256M
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=yes
+RestrictRealtime=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+
+[Install]
+WantedBy=graphical-session.target

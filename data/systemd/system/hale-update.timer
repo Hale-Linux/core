@@ -1,0 +1,12 @@
+[Unit]
+Description=Look for a new version of the system
+Documentation=https://github.com/Hale-Linux/core
+
+[Timer]
+OnBootSec=15min
+OnUnitInactiveSec=6h
+RandomizedDelaySec=15min
+AccuracySec=5min
+
+[Install]
+WantedBy=timers.target

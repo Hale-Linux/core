@@ -1,0 +1,4 @@
+{
+  "looks": {"night": "org.halelinux.gece.desktop", "day": "org.halelinux.gunduz.desktop"},
+  "schemes": {"night": "HaleGece", "day": "HaleGunduz"}
+}

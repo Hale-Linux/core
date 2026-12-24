@@ -1,0 +1,15 @@
+[Unit]
+Description=Requests to change this computer
+Documentation=https://github.com/Hale-Linux/core
+# The second door of the same service, and what may be left to do from last time.
+Wants=haled-approve.socket hale-restore.service
+
+[Socket]
+ListenStream=/run/hale/sysd.sock
+SocketMode=0666
+DirectoryMode=0755
+FileDescriptorName=requests
+Service=haled.service
+
+[Install]
+WantedBy=sockets.target

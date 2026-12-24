@@ -1,0 +1,17 @@
+[Unit]
+Description=Finish the installation of Hale
+Documentation=https://github.com/Hale-Linux/core
+ConditionPathExists=/etc/hale/firstboot.json
+RequiresMountsFor=/var/lib /var/home
+After=systemd-sysusers.service systemd-tmpfiles-setup.service plymouth-start.service
+Before=systemd-user-sessions.service display-manager.service hale-restore.service haled.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/hale/hale-firstboot
+# Every program it starts has a limit of its own. This one is for a disk that
+# takes very long to label.
+TimeoutStartSec=30min
+
+[Install]
+WantedBy=multi-user.target

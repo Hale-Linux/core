@@ -1,0 +1,11 @@
+[Unit]
+Description=Bring a home folder back to a restore point
+Documentation=https://github.com/Hale-Linux/core
+ConditionPathExists=/var/lib/hale/restore.json
+RequiresMountsFor=/var/lib/hale /var/home
+Before=systemd-user-sessions.service display-manager.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/hale/haled restore
+TimeoutStartSec=5min
