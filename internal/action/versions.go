@@ -112,6 +112,7 @@ func (b *bootcImage) image() *image {
 type bootcEntry struct {
 	Image        *bootcImage `json:"image"`
 	CachedUpdate *bootcImage `json:"cachedUpdate"`
+	Incompatible bool        `json:"incompatible"` // rpm-ostree has changed it: then bootc names no image
 	DownloadOnly bool        `json:"downloadOnly"`
 	Ostree       *struct {
 		Checksum string `json:"checksum"`
@@ -154,6 +155,9 @@ func readImages(ctx context.Context, w *World) (*images, error) {
 		return nil, problem("Sistem sürümü okunamadı.", "The system version cannot be read.", err.Error())
 	}
 	s := host.Status
+	if s.Booted != nil && s.Booted.Incompatible {
+		return nil, &Problem{Text: layered, Output: "bootc status says that the booted image is incompatible"}
+	}
 	if s.Booted.image() == nil {
 		return nil, problem("Bu bilgisayar Hale’nin güncelleme düzeniyle kurulmamış.", "This computer was not installed with Hale’s update system.", "bootc status has no booted image")
 	}

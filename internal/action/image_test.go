@@ -202,6 +202,9 @@ func TestWhyThereIsNoAnswer(t *testing.T) {
 		`dial unix /run/x.sock: connect: permission denied`:                                                           {"Yeni sürüm aranamadı.", false},
 		`error: System not booted via bootc`:                                                                          {"Yeni sürüm aranamadı.", false},
 		`error: write: No space left on device`:                                                                       {"Diskte yeterli boş yer yok.", false},
+		`error: Upgrading: Insufficient free space for /ostree (available: 1.2 GB required: 1.6 GB)`:                  {"Diskte yeterli boş yer yok.", false},
+		`error: Importing: min-free-space-percent '3%' would be exceeded, at least 13.1 MB requested`:                 {"Diskte yeterli boş yer yok.", false},
+		`error: Upgrading: Deployment contains local rpm-ostree modifications; cannot upgrade via bootc.`:             {layered.TR, false},
 	} {
 		f := newFake(t)
 		f.programs["bootc"] = func([]string) (string, error) { return "", &ExitError{Code: 1, Text: said} }
@@ -216,6 +219,21 @@ func TestWhyThereIsNoAnswer(t *testing.T) {
 	if p := check(f); !p.Remote || p.Text.TR != "Güncelleme sunucusundan yanıt gelmedi." {
 		t.Errorf("%+v", p)
 	}
+}
+
+// Somebody followed a guide for another system and added packages with rpm-ostree. Until they are gone bootc
+// neither names the image nor updates it.
+func TestAddedPackagesAreNamed(t *testing.T) {
+	f := newFake(t)
+	f.programs["bootc"] = func([]string) (string, error) {
+		return `{"status":{"booted":{"image":null,"cachedUpdate":null,"incompatible":true,"ostree":{"checksum":"` + strings.Repeat("a", 64) + `","deploySerial":0}}}}`, nil
+	}
+	_, err := readImages(t.Context(), f.World)
+	var p *Problem
+	if !errors.As(err, &p) || p.Text != layered {
+		t.Errorf("got %v", err)
+	}
+	sentence(t, layered)
 }
 
 // Two versions with the same name are told apart by when they were made.

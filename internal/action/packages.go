@@ -46,6 +46,9 @@ var said = []struct {
 	{"no space left", false, noSpace},
 	{"not enough space", false, noSpace},
 	{"not enough disk space", false, noSpace},
+	{"insufficient free space", false, noSpace}, // bootc
+	{"would be exceeded", false, noSpace},       // ostree, about the space that has to stay free
+	{"local rpm-ostree modifications", false, layered},
 	{"could not resolve", true, noNetwork},
 	{"couldn't resolve", true, noNetwork},
 	{"no such host", true, noNetwork},
@@ -79,6 +82,8 @@ var (
 	noServer   = text.New("Sunucuya ulaşılamadı.", "The server cannot be reached.")
 	noAnswer   = text.New("Sunucu yanıt vermedi.", "The server did not answer.")
 	turnedDown = text.New("Sunucu isteği geri çevirdi.", "The server turned the request down.")
+	layered    = text.New("Sistemin kendisine paket eklenmiş, bu yüzden güncelleme alamıyor. Terminalde “sudo rpm-ostree reset” yazıp bilgisayarı yeniden başlatınca o paketler gider, güncellemeler geri gelir.",
+		"Packages were added to the system itself, so it cannot be updated. “sudo rpm-ostree reset” in the terminal and a restart take them away and bring the updates back.")
 )
 
 // failure turns the error of a program into one a person understands. tr and en are
