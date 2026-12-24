@@ -198,7 +198,7 @@ func (m *Memo) newChat(w http.ResponseWriter, r *http.Request) {
 			code, status = "assistant_not_ready", http.StatusConflict
 		}
 		w.WriteHeader(status)
-		fmt.Fprintf(w, `{"error":"no","error_code":%q}`, code)
+		fmt.Fprintf(w, `{"error":"Claude bu bilgisayarda kullanılamıyor.","error_code":%q}`, code)
 		return
 	}
 	m.chats++
@@ -212,9 +212,9 @@ func (m *Memo) newChat(w http.ResponseWriter, r *http.Request) {
 
 func (m *Memo) send(w http.ResponseWriter, r *http.Request) {
 	var b map[string]string
-	picture := ""
+	var pictures []string
 	if strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/") {
-		b, picture = m.upload(r)
+		b, pictures = m.upload(r)
 	} else {
 		b = body(r)
 	}
@@ -243,11 +243,11 @@ func (m *Memo) send(w http.ResponseWriter, r *http.Request) {
 	m.mu.Lock()
 	m.working[chat] = turn.stop
 	m.mu.Unlock()
-	m.say(chat, "user", b["message"], picture, nil)
+	m.say(chat, "user", b["message"], pictures, nil)
 	play(turn)
 	if !turn.ended {
 		// It writes the answer down before it says that this was all.
-		m.say(chat, "assistant", turn.said, "", turn.events)
+		m.say(chat, "assistant", turn.said, nil, turn.events)
 		turn.End("")
 	}
 	m.mu.Lock()

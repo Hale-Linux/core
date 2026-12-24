@@ -16,11 +16,29 @@ type Assistant struct {
 	ID    string `json:"id"`
 	Name  string `json:"name"`
 	State string `json:"state"` // ready, sign-in, missing
+	// Away is set for one that Memo does not name any more.
+	Away bool `json:"-"`
 }
 
 // ErrAssistant means that the assistant of a chat cannot be used now: nobody is
 // signed in, or it is not installed.
 var ErrAssistant = errors.New("this assistant cannot be used now")
+
+// Sentence is what the assistant says in err to the person, or empty.
+func Sentence(err error) string {
+	var status *StatusError
+	var remote *RemoteError
+	var said struct {
+		Error string `json:"error"`
+	}
+	switch {
+	case errors.As(err, &remote):
+		return remote.Text
+	case errors.As(err, &status) && json.Unmarshal([]byte(status.Text), &said) == nil:
+		return said.Error
+	}
+	return ""
+}
 
 // unusable are the codes for that.
 func unusable(code string) bool {

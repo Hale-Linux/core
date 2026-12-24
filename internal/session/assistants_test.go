@@ -148,7 +148,7 @@ func TestNeverAnotherAssistant(t *testing.T) {
 		{"tr", "sign-in", "Claude için oturum açman gerekiyor, isteğin iletilmedi."},
 		{"tr", "missing", "Claude bu bilgisayarda kurulu değil, isteğin iletilmedi."},
 		{"en", "sign-in", "You need to sign in to Claude, so your request was not sent."},
-		{"en", "", "Claude is not installed on this computer, so your request was not sent."},
+		{"en", "", "Claude cannot be used in Memo’s chats on this computer, so your request was not sent."},
 	} {
 		r := withOthers(t, func(r *rig) { r.lang = one.lang })
 		r.choose("claude-code")
@@ -181,7 +181,7 @@ func TestTurnedAwayAtTheDoor(t *testing.T) {
 	r := withOthers(t)
 	r.memo.Slip = "claude-code"
 	c := r.got(r.AskWith("claude-code", "bir", nil))
-	if c.State != Failed || !strings.HasPrefix(c.Answer, "Claude için oturum") {
+	if c.State != Failed || c.Answer != "Claude bu bilgisayarda kullanılamıyor." {
 		t.Errorf("got %+v", c)
 	}
 	r.sent()

@@ -105,8 +105,10 @@ func (l *Live) History(chat string) (api.History, error) {
 		if s.Mine {
 			m.From = api.FromMemo
 		}
-		if file := pictures[s.Picture]; file != "" {
-			m.Pictures = append(m.Pictures, file)
+		for _, path := range s.Pictures {
+			if file := pictures[path]; file != "" {
+				m.Pictures = append(m.Pictures, file)
+			}
 		}
 		for _, step := range s.Steps {
 			m.Steps = append(m.Steps, ended(shown(step, l.Lang), l.Lang))

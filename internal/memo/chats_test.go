@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -40,13 +41,13 @@ func TestChats(t *testing.T) {
 
 func TestHistory(t *testing.T) {
 	long := strings.Repeat("ş", maxText)
-	all, err := says(t, 200, `[{"role":"system","content":"x"},{"role":"user","content":"bak","image_path":"/p","sent_at":"2026-12-24T10:05:00+03:00"},
+	all, err := says(t, 200, `[{"role":"system","content":"x"},{"role":"user","content":"bak","image_path":"/p","more_images":["/q","/r"],"sent_at":"2026-12-24T10:05:00+03:00"},
 		{"role":"assistant","content":"`+long+`","agent_events":[null,{"type":"tool_executing","tool":"read_file","args":{"path":"/a"},"step":{"id":"1","state":"working"}},
 		{"type":"tool_result","step":{"id":"1","state":"done","found":"boş"}},7]}]`).History(t.Context(), "a", 10)
 	if err != nil || len(all) != 2 {
 		t.Fatalf("%d, %v", len(all), err)
 	}
-	if s := all[0]; s.Mine || s.Text != "bak" || s.Picture != "/p" || s.Time.Unix() != 1798095900 {
+	if s := all[0]; s.Mine || s.Text != "bak" || !slices.Equal(s.Pictures, []string{"/p", "/q", "/r"}) || s.Time.Unix() != 1798095900 {
 		t.Errorf("%+v", s)
 	}
 	if s := all[1]; !s.Mine || len(s.Text) > maxText+3 || !s.Time.IsZero() || len(s.Steps) != 1 || s.Steps[0].Tool != "read_file" || s.Steps[0].State != StepDone || s.Steps[0].Found != "boş" {

@@ -305,7 +305,7 @@ end, with the whole answer, `error` the end, with a sentence that says what did 
 * Property `Chat` s: the id of the chat that the next `Ask` goes on with, empty when a new one begins. `ChatTitle` s: its title.
 * `AskIn(s chat, s text, as pictures) → s id` asks in a chat that was chosen; an empty `chat` begins a new one. The
   two minutes and the word have no meaning here. `pictures` are absolute paths of at most 4 files of the person (PNG, JPEG, WebP, 20 MB each).
-  Memo has no way to take more than one picture with a message yet: until then a second one is `Invalid`. Pictures without a text are asked about with a sentence of the service.
+  Pictures without a text are asked about with a sentence of the service.
   A chat that was deleted ends in `error`, not in a new chat. While any request runs, in whatever chat, the answer is `Busy`.
 * `Chats(i limit) → s`: JSON array, newest first, without chats that hold no message:
   `[{"id", "title", "time": ms, "messages": 12, "current": true}]`

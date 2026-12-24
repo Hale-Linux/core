@@ -10,7 +10,7 @@ import (
 
 func TestAssistants(t *testing.T) {
 	all, err := says(t, 200, `[{"id":"memo","name":"Memo","state":"ready"},{"id":"codex","name":"Codex","state":"sign-in"}]`).Assistants(t.Context())
-	if err != nil || len(all) != 2 || all[1] != (Assistant{"codex", "Codex", "sign-in"}) {
+	if err != nil || len(all) != 2 || all[1] != (Assistant{ID: "codex", Name: "Codex", State: "sign-in"}) {
 		t.Errorf("%+v, %v", all, err)
 	}
 	if all, err := says(t, 404, "404 page not found").Assistants(t.Context()); err != nil || all != nil {

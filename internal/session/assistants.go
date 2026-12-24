@@ -31,8 +31,12 @@ const (
 // assistantID goes into the arguments of a program.
 var assistantID = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
 
-// unusable means that an assistant cannot be asked. Its name is for people.
-type unusable struct{ name, state string }
+// unusable means that an assistant cannot be asked. Its name is for people, and so
+// is what Memo has said about it, if anything.
+type unusable struct{ name, state, said string }
+
+// away is the state of one that Memo does not offer on this computer.
+const away = "away"
 
 func (e *unusable) Error() string { return fmt.Sprintf("%s cannot be asked: %s", e.name, e.state) }
 
@@ -128,7 +132,7 @@ func (l *Live) meet(ctx context.Context, c *memo.Client) error {
 	// The choice of the person stays, also when it is not there any more: nobody else
 	// takes its place on their own.
 	if main := l.assistant(l.circle.Main); main.ID != memo.Own && !slices.ContainsFunc(all, func(a memo.Assistant) bool { return a.ID == main.ID }) {
-		main.State = api.AssistantMissing
+		main.State, main.Away = api.AssistantMissing, true
 		all = append(all, *main)
 	}
 	same := slices.Equal(all, l.circle.Others)
@@ -177,9 +181,11 @@ func (l *Live) mayAnswer(ctx context.Context, c *memo.Client, r *request) error 
 	l.mu.Unlock()
 	switch {
 	case a == nil:
-		return &unusable{r.assistant, api.AssistantMissing}
+		return &unusable{name: r.assistant, state: away}
+	case a.Away:
+		return &unusable{name: a.Name, state: away}
 	case a.State != api.AssistantReady:
-		return &unusable{a.Name, a.State}
+		return &unusable{name: a.Name, state: a.State}
 	}
 	l.change(func() { r.name = a.Name })
 	return nil
@@ -194,7 +200,7 @@ func (l *Live) turnedAway(r *request, err error) error {
 	poke(l.crew)
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	no := &unusable{r.name, api.AssistantSignIn}
+	no := &unusable{name: r.name, state: api.AssistantSignIn, said: sentence(memo.Sentence(err))}
 	if a := l.assistant(r.assistant); a != nil && a.State == api.AssistantMissing {
 		no.state = a.State
 	}
@@ -228,7 +234,7 @@ func (l *Live) SetAssistant(id string) error {
 		}
 	}
 	if a.State != api.AssistantReady {
-		return &unusable{a.Name, a.State}
+		return &unusable{name: a.Name, state: a.State}
 	}
 	l.change(func() { l.circle.Main = id })
 	l.keepCircle()

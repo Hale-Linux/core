@@ -238,7 +238,7 @@ func TestRealChats(t *testing.T) {
 	}
 	file := filepath.Join(r.home, "masa üstü.png")
 	r.write(file, b.String())
-	id, err := r.AskIn("", "şuna bak", []string{file})
+	id, err := r.AskIn("", "şuna bak", []string{file, file})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -247,7 +247,7 @@ func TestRealChats(t *testing.T) {
 		t.Fatalf("%+v", now)
 	}
 	h, err := r.History(now.Chat)
-	if err != nil || len(h.Messages) != 2 || h.Messages[0].Text != "şuna bak" || len(h.Messages[0].Pictures) != 1 {
+	if err != nil || len(h.Messages) != 2 || h.Messages[0].Text != "şuna bak" || len(h.Messages[0].Pictures) != 2 {
 		t.Fatalf("%+v, %v", h, err)
 	}
 	if got, err := os.ReadFile(h.Messages[0].Pictures[0]); err != nil || len(got) == 0 {
@@ -291,5 +291,31 @@ func TestRealChats(t *testing.T) {
 	time.Sleep(300 * time.Millisecond) // it must not come back with what was said
 	if _, err := r.History(chat); !errors.Is(err, ErrUnknown) {
 		t.Errorf("the chat is back: %v", err)
+	}
+}
+
+// Nobody is signed in to the other assistants of this Memo, so none of them answers.
+func TestRealAssistants(t *testing.T) {
+	r := setUpReal(t, model)
+	r.ready()
+	r.end(r.ask("merhaba"))
+	r.soon("the others are known", func() bool { return len(r.View().Assistants) > 1 })
+	for _, a := range r.View().Assistants[1:] {
+		if a.State == api.AssistantReady {
+			t.Fatalf("%+v in a new home", a)
+		}
+		if err := r.SetAssistant(a.ID); !errors.Is(err, ErrNotReady) {
+			t.Errorf("%s was chosen: %v", a.ID, err)
+		}
+		id, err := r.AskWith(a.ID, "gizli bir şey", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if now := r.end(id); now.State != Failed || !strings.HasPrefix(now.Answer, a.Name) || now.Chat != "" {
+			t.Errorf("%s: %+v", a.ID, now)
+		}
+	}
+	if chats, err := r.Chats(10); err != nil || len(chats) != 1 || chats[0].Assistant != "memo" {
+		t.Errorf("%+v, %v", chats, err)
 	}
 }

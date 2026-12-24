@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"io"
 	"maps"
 	"net/http"
@@ -13,14 +14,18 @@ import (
 
 // The chats of the pretend assistant. It answers like the real one, with its
 // quirks: null for an empty list, times to the minute, an English name for chats
-// without one, and one file with a message, whatever is sent.
+// without one, and the first picture of a message apart from the others.
 
 // say adds a message to a chat, unless the chat is gone.
-func (m *Memo) say(chat, role, content, picture string, events []any) {
+func (m *Memo) say(chat, role, content string, pictures []string, events []any) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if _, ok := m.talks[chat]; ok {
-		m.talks[chat] = append(m.talks[chat], map[string]any{"role": role, "content": content, "image_path": picture, "sent_at": time.Now().Format(time.RFC3339), "agent_events": events})
+		first, more := "", []string(nil)
+		if len(pictures) > 0 {
+			first, more = pictures[0], pictures[1:]
+		}
+		m.talks[chat] = append(m.talks[chat], map[string]any{"role": role, "content": content, "image_path": first, "more_images": more, "sent_at": time.Now().Format(time.RFC3339), "agent_events": events})
 	}
 }
 
@@ -132,24 +137,26 @@ func (m *Memo) picture(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(map[string]string{"data": "data:image/png;base64," + base64.StdEncoding.EncodeToString(raw)})
 }
 
-func (m *Memo) upload(r *http.Request) (fields map[string]string, path string) {
-	if err := r.ParseMultipartForm(50 << 20); err != nil {
+func (m *Memo) upload(r *http.Request) (fields map[string]string, paths []string) {
+	if err := r.ParseMultipartForm(90 << 20); err != nil {
 		m.t.Error(err)
-		return nil, ""
+		return nil, nil
 	}
-	f, head, err := r.FormFile("file")
-	if err != nil {
-		m.t.Error(err)
-		return nil, ""
+	for _, head := range r.MultipartForm.File["file"] {
+		f, err := head.Open()
+		if err != nil {
+			m.t.Error(err)
+			return nil, nil
+		}
+		raw, err := io.ReadAll(f)
+		if err = errors.Join(err, f.Close()); err != nil {
+			m.t.Error(err)
+		}
+		path := "/sealed/" + head.Filename
+		m.mu.Lock()
+		m.Pictures[path] = raw
+		m.mu.Unlock()
+		paths = append(paths, path)
 	}
-	defer f.Close()
-	raw, err := io.ReadAll(f)
-	if err != nil {
-		m.t.Error(err)
-	}
-	path = "/sealed/" + head.Filename
-	m.mu.Lock()
-	m.Pictures[path] = raw
-	m.mu.Unlock()
-	return map[string]string{"chat_id": r.FormValue("chat_id"), "message": r.FormValue("message")}, path
+	return map[string]string{"chat_id": r.FormValue("chat_id"), "message": r.FormValue("message")}, paths
 }

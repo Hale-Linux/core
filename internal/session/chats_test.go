@@ -203,12 +203,13 @@ func TestPictures(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, paths := range map[string][]string{"missing": {r.home + "/no.png"}, "relative": {"a.png"}, "folder": {r.home}, "text": {file("a.png", "hello")},
-		"large": {big}, "empty": {file("e.png", "")}, "too many": {good, good}, "svg": {file("a.svg", "<svg/>")}} {
+		"large": {big}, "empty": {file("e.png", "")}, "too many": {good, good, good, good, good}, "svg": {file("a.svg", "<svg/>")}} {
 		if _, err := r.AskIn("", "bak", paths); !errors.Is(err, ErrInvalid) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	id, err := r.AskIn("", "", []string{good})
+	second := file("ikinci.webp", picture+"2")
+	id, err := r.AskIn("", "", []string{good, second})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -219,23 +220,26 @@ func TestPictures(t *testing.T) {
 		t.Errorf("Memo got %q", r.memo.Pictures)
 	}
 	h, err := r.History("chat1")
-	if err != nil || len(h.Messages) != 2 || len(h.Messages[0].Pictures) != 1 {
+	if err != nil || len(h.Messages) != 2 || len(h.Messages[0].Pictures) != 2 {
 		t.Fatalf("%+v, %v", h, err)
 	}
 	shown := h.Messages[0].Pictures[0]
 	if got, err := os.ReadFile(shown); err != nil || string(got) != picture {
 		t.Errorf("%q, %v", got, err)
 	}
+	if got, err := os.ReadFile(h.Messages[0].Pictures[1]); err != nil || string(got) != picture+"2" {
+		t.Errorf("the second one: %q, %v", got, err)
+	}
 	if info, err := os.Stat(filepath.Dir(shown)); err != nil || info.Mode().Perm() != 0o700 {
 		t.Errorf("others can look: %v, %v", info.Mode(), err)
 	}
-	// The same question again takes the picture along.
+	// The same question again takes the pictures along.
 	if err := r.Retry(id); err != nil {
 		t.Fatal(err)
 	}
 	r.soon("it is asked again", func() bool {
 		h, _ := r.History("chat1")
-		return len(h.Messages) == 4 && len(h.Messages[2].Pictures) == 1
+		return len(h.Messages) == 4 && len(h.Messages[2].Pictures) == 2
 	})
 	r.end(r.Current().ID)
 	if err := r.DeleteChat("chat1"); err != nil {

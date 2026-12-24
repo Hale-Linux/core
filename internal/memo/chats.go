@@ -24,11 +24,11 @@ type Chat struct {
 
 // Said is a message of a chat.
 type Said struct {
-	Mine    bool // the assistant said it
-	Text    string
-	Time    time.Time // zero when nobody knows
-	Picture string    // where the assistant keeps it, for Client.Picture
-	Steps   []Step    // on the way to an answer
+	Mine     bool // the assistant said it
+	Text     string
+	Time     time.Time // zero when nobody knows
+	Pictures []string  // where the assistant keeps them, for Client.Picture
+	Steps    []Step    // on the way to an answer
 }
 
 const (
@@ -119,6 +119,7 @@ func (c *Client) History(ctx context.Context, chat string, most int) ([]Said, er
 			Role    string            `json:"role"`
 			Content string            `json:"content"`
 			Image   string            `json:"image_path"`
+			More    []string          `json:"more_images"`
 			Sent    string            `json:"sent_at"`
 			Events  []json.RawMessage `json:"agent_events"`
 		}
@@ -135,10 +136,14 @@ func (c *Client) History(ctx context.Context, chat string, most int) ([]Said, er
 		if len(all) == most {
 			all = slices.Delete(all, 0, 1)
 		}
-		all = append(all, Said{Mine: one.Role == "assistant", Text: one.Content, Time: at, Picture: one.Image, Steps: steps(one.Events)})
+		all = append(all, Said{Mine: one.Role == "assistant", Text: one.Content, Time: at, Pictures: pictures(one.Image, one.More), Steps: steps(one.Events)})
 		return nil
 	})
 	return all, missing(err, chat)
+}
+
+func pictures(first string, more []string) []string {
+	return slices.DeleteFunc(append([]string{first}, more...), func(p string) bool { return p == "" })
 }
 
 // steps puts together what the events of an answer say about each step.

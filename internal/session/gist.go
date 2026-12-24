@@ -85,6 +85,8 @@ var (
 		"You need to sign in to %[1]s, so your request was not sent. Sign in in Memo’s window or choose another assistant.")
 	saidMissing = text.New("%[1]s bu bilgisayarda kurulu değil, isteğin iletilmedi. Memo’nun penceresinden kur ya da başka bir yardımcı seç.",
 		"%[1]s is not installed on this computer, so your request was not sent. Install it in Memo’s window or choose another assistant.")
+	saidAway = text.New("%[1]s bu bilgisayarda Memo’nun sohbetlerinde kullanılamıyor, isteğin iletilmedi. Başka bir yardımcı seç.",
+		"%[1]s cannot be used in Memo’s chats on this computer, so your request was not sent. Choose another assistant.")
 	saidOther = text.New("Yanıt gelmedi, %[1]s hata verdi. Birazdan yeniden dene ya da başka bir yardımcı seç.",
 		"There is no answer because %[1]s reported an error. Try again in a moment or choose another assistant.")
 	saidError = text.New("Yanıt gelmedi, Memo’nun kullandığı model hata verdi. Birazdan yeniden dene ya da Memo’da başka bir model seç.",
@@ -100,6 +102,10 @@ func why(err error, lang, name string) string {
 	switch {
 	case errors.Is(err, errStopped):
 		return words.Cancelled.In(lang)
+	case errors.As(err, &no) && no.said != "": // Memo knows best what is wrong
+		return no.said
+	case errors.As(err, &no) && no.state == away:
+		return saidAway.With(no.name).In(lang)
 	case errors.As(err, &no) && no.state == api.AssistantMissing:
 		return saidMissing.With(no.name).In(lang)
 	case errors.As(err, &no):

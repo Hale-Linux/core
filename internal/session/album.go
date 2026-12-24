@@ -21,9 +21,7 @@ import (
 )
 
 const (
-	// maxPictures is what the assistant takes with one question. The contract would
-	// allow four, but it has no way to receive more than one yet.
-	maxPictures = 1
+	maxPictures = 4 // with one question
 	maxPicture  = 20 << 20
 	// The pictures of old messages are copies in memory: the assistant keeps the
 	// originals encrypted, and nothing readable may get to the disk.
@@ -44,7 +42,7 @@ func (a attached) close() {
 // attach opens and checks pictures.
 func attach(paths []string) (all attached, err error) {
 	if len(paths) > maxPictures {
-		return nil, fmt.Errorf("%w: the assistant takes %d picture at a time", ErrInvalid, maxPictures)
+		return nil, fmt.Errorf("%w: the assistant takes %d pictures at a time", ErrInvalid, maxPictures)
 	}
 	defer func() {
 		if err != nil {
@@ -93,15 +91,19 @@ func (a *album) fetch(ctx context.Context, c *memo.Client, said []memo.Said) map
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	copies, used := map[string]string{}, int64(0)
+	var wanted []string
 	for _, s := range slices.Backward(said) {
-		if s.Picture == "" || copies[s.Picture] != "" {
+		wanted = append(wanted, s.Pictures...)
+	}
+	for _, path := range wanted {
+		if copies[path] != "" {
 			continue
 		}
-		sum := sha256.Sum256([]byte(s.Picture))
+		sum := sha256.Sum256([]byte(path))
 		file := filepath.Join(a.dir, hex.EncodeToString(sum[:16]))
 		info, err := os.Stat(file)
 		if err != nil {
-			info, err = a.copy(ctx, c, s.Picture, file, min(maxPicture, albumSize-used))
+			info, err = a.copy(ctx, c, path, file, min(maxPicture, albumSize-used))
 		}
 		if errors.Is(err, memo.ErrTooLarge) && used > 0 {
 			break // full
@@ -115,7 +117,7 @@ func (a *album) fetch(ctx context.Context, c *memo.Client, said []memo.Said) map
 		}
 		now := time.Now()
 		_ = os.Chtimes(file, now, now)
-		copies[s.Picture], used = file, used+info.Size()
+		copies[path], used = file, used+info.Size()
 	}
 	a.tidy(copies)
 	return copies
