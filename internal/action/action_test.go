@@ -403,6 +403,33 @@ func TestRestartOfWhatIsOff(t *testing.T) {
 	}
 }
 
+// The end of a long command is where somebody would hide something.
+func TestCommandsAreShownWhole(t *testing.T) {
+	const end = "; rm -rf ~"
+	long := strings.Repeat("ş", (4096-len(end))/2) + end
+	f := newFake(t)
+	f.boxes = []string{"araclar"}
+	folder := strings.Repeat("uzun/", 100) + "son"
+	if err := os.MkdirAll(filepath.Join(f.Root, "var/home/deniz", folder), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range []api.Request{
+		{Tool: "sys_network_security", Action: "sandbox_run", Args: args{"command": long, "allow_net": "no", "work_dir": folder}},
+		{Tool: toolPackages, Action: "distrobox_exec", Args: args{"name": "araclar", "command": long}},
+	} {
+		_, p, err := plan(t, f, r, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		has := func(end string) bool {
+			return slices.ContainsFunc(p.Rows, func(row api.Row) bool { return strings.HasSuffix(row.Code, end) })
+		}
+		if !has(long) || r.Args["work_dir"] != "" && !has(folder) {
+			t.Errorf("%s does not show all of it", r.Action)
+		}
+	}
+}
+
 func TestProtectedServices(t *testing.T) {
 	cases := []struct {
 		unit, action string

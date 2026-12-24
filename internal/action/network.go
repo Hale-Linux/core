@@ -298,9 +298,9 @@ func sandboxRun(_ context.Context, w *World, c Call) (*Plan, error) {
 	}
 	args = append(args, "--chdir", "/work", "--setenv", "HOME", "/tmp", "--setenv", "PATH", "/usr/bin", "--setenv", "LANG", "C.UTF-8", "--setenv", "TERM", "dumb",
 		"--", "/bin/sh", "-c", cmd)
-	rows := []api.Row{{Label: labelCommand, Text: reach, Code: text.Code(cmd, 1500)}}
+	rows := []api.Row{{Label: labelCommand, Text: reach, Code: whole(cmd)}}
 	if folder != "" {
-		rows = append(rows, api.Row{Label: text.New("Klasör", "Folder"), Text: text.New("Komut buradaki dosyaları değiştirebilir.", "The command may change the files in here."), Code: text.Code(folder, 300)})
+		rows = append(rows, api.Row{Label: text.New("Klasör", "Folder"), Text: text.New("Komut buradaki dosyaları değiştirebilir.", "The command may change the files in here."), Code: whole(folder)})
 	}
 	return &Plan{Undo: undoNo, Rows: rows,
 		Titles: Titles{text.New("Kapalı alanda bir komut denenecek", "A command will be tried in a sandbox"), text.New("Kapalı alanda bir komut deneniyor", "Trying a command in a sandbox"),

@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/Hale-Linux/core/internal/id"
+	"github.com/Hale-Linux/core/internal/text"
 )
 
 // Checks for arguments. Every one of them returns the single way a value is
@@ -64,6 +65,10 @@ func command(s string) (string, error) {
 	}
 	return s, nil
 }
+
+// whole shows something that will be executed. Nothing of it may be left out on the
+// screen: whoever approves it has to be able to read all of it.
+func whole(s string) string { return text.Code(s, len(s)) }
 
 // Unit names: no slash, because systemd takes a path as a file to link; no
 // backslash, because instances would decode it into a slash; no glob.

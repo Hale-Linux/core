@@ -243,7 +243,7 @@ func boxRun(ctx context.Context, w *World, c Call) (*Plan, error) {
 			text.New("%s ortamında bir komut çalıştı", "A command ran in %s"), text.New("%s ortamındaki komut başarısız oldu", "A command in %s failed"),
 			text.New("%s ortamında komut çalıştırılmadı", "No command ran in %s")}.of(text.Same(name)),
 		Rows: []api.Row{
-			{Label: labelCommand, Text: text.New("Senin yetkinle çalışır, dosyalarına ulaşabilir.", "It runs as you and can reach your files."), Code: text.Code(cmd, 1500)},
+			{Label: labelCommand, Text: text.New("Senin yetkinle çalışır, dosyalarına ulaşabilir.", "It runs as you and can reach your files."), Code: whole(cmd)},
 		},
 		Do: func(ctx context.Context, _ Tell) (Result, error) {
 			out, err := w.Programs.Run(ctx, Program{As: c.UID, Name: "distrobox-exec", Merge: true,
