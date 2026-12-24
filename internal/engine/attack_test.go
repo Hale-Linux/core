@@ -303,7 +303,7 @@ func TestReasonIsHarmless(t *testing.T) {
 }
 
 func TestLongOutputKeepsItsEnd(t *testing.T) {
-	s := clip(strings.Repeat("ş", maxOutput) + "end")
+	s := clip(strings.Repeat("ş", maxOutput)+"end", maxOutput)
 	if len(s) > maxOutput+100 || !strings.HasSuffix(s, "end") || !strings.HasPrefix(s, "[") || strings.ContainsRune(s, '\ufffd') {
 		t.Errorf("got %d bytes, %q…", len(s), s[:40])
 	}

@@ -98,6 +98,10 @@ var system = map[string]Phrase{
 	"sys_kde_control/design_undo":    p("Önceki tasarıma dönüyor", "Önceki tasarıma döndü", "Going back to the design before", "Went back to the design before"),
 	"sys_kde_control/design_reset":   p("İlk hâline getiriyor", "İlk hâline getirdi", "Going back to how it came", "Went back to how it came"),
 
+	"sys_kde_control/design_widget_show":   p("Masaüstü parçasına bakıyor", "Masaüstü parçasına baktı", "Checking a desktop piece", "Checked a desktop piece"),
+	"sys_kde_control/design_widget_put":    p("Masaüstü parçası hazırlıyor", "Masaüstü parçası hazırladı", "Making a desktop piece", "Made a desktop piece"),
+	"sys_kde_control/design_widget_remove": p("Masaüstü parçasını kaldırıyor", "Masaüstü parçasını kaldırdı", "Removing a desktop piece", "Removed a desktop piece"),
+
 	"sys_gpu_model_orchestrator/gpu_telemetry": p("Ekran kartına bakıyor", "Ekran kartına baktı", "Checking the graphics card", "Checked the graphics card"),
 
 	"sys_network_security/audit":             p("Açık portlara bakıyor", "Açık portlara baktı", "Checking open ports", "Checked open ports"),

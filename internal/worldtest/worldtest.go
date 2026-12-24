@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -217,12 +218,32 @@ func (c *Computer) Run(ctx context.Context, p action.Program) (string, error) {
 		}
 		c.did("make a restore point")
 		return "", os.MkdirAll(folder, 0o700)
+	case "/usr/bin/hale-design":
+		return c.design(p)
 	case "/usr/bin/ss", "/usr/bin/journalctl":
 		return "", nil
 	case "/usr/bin/systemctl":
 		return "LoadState=not-found\n", nil
 	}
 	return "", errors.New("there is no " + p.Args[0])
+}
+
+// design takes every widget and says how much of it arrived. Showing one prints as
+// much as the longest answer may have.
+func (c *Computer) design(p action.Program) (string, error) {
+	if p.Args[1] != "widget" {
+		return "", errors.New("only widgets exist here")
+	}
+	if p.Args[2] == "show" {
+		return `{"ok":true,"source":"` + strings.Repeat("a", 300<<10) + `"}`, nil
+	}
+	if p.Args[len(p.Args)-1] != "--dry-run" {
+		c.did(fmt.Sprintf("%s %s: %d", p.Args[2], p.Args[3], len(p.Input)))
+	}
+	if strings.Contains(p.Input, "late") && p.Args[len(p.Args)-1] != "--dry-run" {
+		return `{"ok":false,"errors":[{"field":"files","text":"too late"}]}`, nil
+	}
+	return `{"ok":true,"changed":["widgets.saat.source"],"id":"7","new":true,"title":{"tr":"Saat","en":"Clock"}}`, nil
 }
 
 // Zone implements action.Firewall.

@@ -52,6 +52,10 @@ var designParts = map[string]text.T{
 	"cursor":    text.New("imleç", "the pointer"),
 	"motion":    text.New("hareketler", "motion"),
 	"keys":      text.New("kısayollar", "shortcuts"),
+	"panel":     text.New("yan panel", "the side panel"),
+	"field":     text.New("yazı alanı", "the field"),
+	"stream":    text.New("akış", "the stream"),
+	"widgets":   text.New("masaüstündeki parçalar", "things on the desktop"),
 }
 
 // partsNamed is how many parts a sentence names before it only counts.
@@ -150,6 +154,9 @@ type changed struct {
 	Changed []string `json:"changed"`
 	Notes   []text.T `json:"notes"`
 	ID      string   `json:"id"`
+	// These two are only there for a widget.
+	New   bool   `json:"new"`
+	Title text.T `json:"title"`
 }
 
 func (w *World) design(ctx context.Context, uid uint32, input string, args ...string) (string, error) {

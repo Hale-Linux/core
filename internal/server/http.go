@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -14,7 +15,42 @@ import (
 	"github.com/Hale-Linux/core/internal/engine"
 )
 
-const maxBody = 64 << 10
+const (
+	maxBody = 64 << 10
+	// maxLarge is for the few actions that take a large argument: 256 KB of text and
+	// pictures up to 1 MB in all, written as JSON inside of JSON.
+	maxLarge = 3 << 20
+)
+
+// reading lets only two large requests be read at a time, whoever sends them: haled
+// has little memory, and everybody else has to get their answers.
+var reading = make(chan struct{}, 2)
+
+// body reads what was sent. Only who says at the beginning that it is large may send more
+// than usual, and it still has to be for an action that takes that much.
+func body(w http.ResponseWriter, r *http.Request, req any) error {
+	limit := int64(maxBody)
+	if _, ok := req.(*api.Request); ok && r.ContentLength > maxBody {
+		limit = maxLarge
+		select {
+		case reading <- struct{}{}:
+			defer func() { <-reading }()
+		case <-r.Context().Done():
+			return r.Context().Err()
+		}
+	}
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
+	if err != nil {
+		return fmt.Errorf("the request could not be read: %w", err)
+	}
+	if err := json.Unmarshal(raw, req); err != nil {
+		return fmt.Errorf("the request is not what was expected: %w", err)
+	}
+	if one, ok := req.(*api.Request); ok && len(raw) > maxBody && !action.Large(one.Tool, one.Action) {
+		return fmt.Errorf("the request could not be read: %w", &http.MaxBytesError{Limit: maxBody})
+	}
+	return nil
+}
 
 type callerKey struct{}
 
@@ -88,17 +124,12 @@ func (s *Server) decide(w http.ResponseWriter, r *http.Request, req any, do func
 		refuse(w, http.StatusForbidden, engine.ErrAway.Error())
 		return
 	}
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBody))
-	if err != nil {
+	if err := body(w, r, req); err != nil {
 		code := http.StatusBadRequest
 		if big := (*http.MaxBytesError)(nil); errors.As(err, &big) {
 			code = http.StatusRequestEntityTooLarge
 		}
-		refuse(w, code, "the request could not be read: "+err.Error())
-		return
-	}
-	if err := json.Unmarshal(body, req); err != nil {
-		refuse(w, http.StatusBadRequest, "the request is not what was expected: "+err.Error())
+		refuse(w, code, err.Error())
 		return
 	}
 	// From here on it may take a while, and that is not the fault of the caller.

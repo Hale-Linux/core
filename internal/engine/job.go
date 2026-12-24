@@ -98,6 +98,7 @@ var (
 	tooMany       = text.New("Aynı anda çok fazla istek var.", "There are too many requests at the same time.")
 	notUndoable   = text.New("Bu iş geri alınamaz ya da zaten geri alındı.", "This cannot be undone, or it was undone already.")
 	notRepeatable = text.New("Yalnızca olmayan işler yeniden denenir.", "Only something that did not work can be tried again.")
+	askAnew       = text.New("Bunu yeniden denemek için yardımcından tekrar iste.", "To try this again, ask your assistant for it once more.")
 	onlyAdmins    = text.New("Bunu yalnızca bilgisayarın yöneticisi yapabilir.", "Only an administrator of this computer can do this.")
 	modeLocked    = text.New("Memo kilitli, sisteme dokunamaz.", "Memo is locked and cannot touch the system.")
 	saidNoBefore  = text.New("Az önce izin vermedin. Bir dakika sonra yeniden sorulabilir.", "You said no a moment ago. It can be asked again in a minute.")
@@ -385,7 +386,7 @@ func (e *Engine) close(j *job, o outcome, onlyWaiting bool) (ended, wasWaiting b
 		j.expiry.Stop()
 	}
 	status := map[string]string{api.StateDone: api.StatusOK, api.StateFailed: api.StatusFailed, api.StateRefused: api.StatusDenied}[o.state]
-	j.answer = api.Answer{Status: status, Ring: j.ring, Output: clip(o.output), Reason: o.reason, Text: o.detail, Remote: o.remote}
+	j.answer = api.Answer{Status: status, Ring: j.ring, Output: clip(o.output, outputOf(j.def)), Reason: o.reason, Text: o.detail, Remote: o.remote}
 	if status == api.StatusDenied && o.reason == "" {
 		j.answer.Reason = o.detail.EN
 	}
@@ -456,13 +457,21 @@ func joined(a, b text.T) text.T {
 	return text.New(a.TR+" "+b.TR, a.EN+" "+b.EN)
 }
 
+// outputOf is how much an action may say.
+func outputOf(d *action.Def) int {
+	if d.Long {
+		return maxLong
+	}
+	return maxOutput
+}
+
 // clip keeps the end of a long output, which is where results and errors are.
-func clip(s string) string {
+func clip(s string, most int) string {
 	s = strings.ToValidUTF8(s, "\ufffd")
-	if len(s) <= maxOutput {
+	if len(s) <= most {
 		return s
 	}
-	cut := len(s) - maxOutput
+	cut := len(s) - most
 	for cut < len(s) && !utf8.RuneStart(s[cut]) {
 		cut++
 	}

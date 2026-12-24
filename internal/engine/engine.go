@@ -95,6 +95,7 @@ const (
 	maxBarred  = 20  // refusals by the rules that are written down in the same time
 	maxJobs    = 16  // of one person at once
 	maxOutput  = 60 << 10
+	maxLong    = 512 << 10 // of the few that have to be read whole
 )
 
 // Engine is safe for use by several goroutines.
@@ -210,9 +211,10 @@ func (e *Engine) start(by Caller, def *action.Def, req api.Request, reason strin
 	if j := e.jobs[key]; j != nil && !(fresh && j.settled() && !e.reads(j)) {
 		return j, api.Answer{}
 	}
-	mine := 0
+	mine, large := 0, action.Large(def.Tool, def.Name)
 	for _, j := range e.jobs {
-		if j.by.UID == by.UID && !j.settled() {
+		// Large requests take memory for as long as their result is kept.
+		if j.by.UID == by.UID && (!j.settled() || large && action.Large(j.def.Tool, j.def.Name)) {
 			mine++
 		}
 	}
@@ -225,7 +227,8 @@ func (e *Engine) start(by Caller, def *action.Def, req api.Request, reason strin
 		j.asker = *from.first
 	}
 	j.asker.Who, j.asker.Path = text.Clean(j.asker.Who, 40), text.Code(j.asker.Path, 4096)
-	j.rec = journal.Record{Request: &req, Undoes: from.undoes, Event: api.Event{ID: j.id, Time: e.world.Now().UnixMilli(), Actor: by.Actor, UID: by.UID,
+	kept := def.Slim(req)
+	j.rec = journal.Record{Request: &kept, Undoes: from.undoes, Event: api.Event{ID: j.id, Time: e.world.Now().UnixMilli(), Actor: by.Actor, UID: by.UID,
 		Tool: def.Tool, Action: def.Name, Undo: api.UndoNo, Reason: reason, Asked: &j.asker}}
 	var ctx context.Context
 	ctx, j.stop = context.WithCancelCause(context.Background())
@@ -312,99 +315,6 @@ func (e *Engine) wait(ctx context.Context, j *job, w Wait) api.Answer {
 		delete(e.jobs, j.key)
 	}
 	return j.answer
-}
-
-// Undo takes an event back.
-func (e *Engine) Undo(ctx context.Context, by Caller, event string, w Wait) (api.Answer, error) {
-	rec, ok := e.journal.Get(event)
-	if !ok || !e.sees(by, rec) {
-		return api.Answer{}, ErrUnknown
-	}
-	if rec.Back == nil {
-		return denied(notUndoable), nil
-	}
-	req := *rec.Back
-	req.Reason = rec.Reason
-	from := origin{undoes: rec.ID, own: rec.UID == by.UID, first: rec.Asked, inside: true}
-	if rec.Undo != api.UndoYes {
-		// Whoever asked for this a moment ago may only want to hear how it went.
-		if j := e.unheard(by, req, from); j != nil && !w.Fresh {
-			return e.wait(ctx, j, w), nil
-		}
-		return denied(notUndoable), nil
-	}
-	return e.submit(ctx, by, req, w, from)
-}
-
-// unheard finds the job of a request, if it is there.
-func (e *Engine) unheard(by Caller, req api.Request, from origin) *job {
-	def, args, err := action.Resolve(req, from.inside)
-	if err != nil {
-		return nil
-	}
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	return e.jobs[keyOf(by.UID, api.Request{Tool: def.Tool, Action: def.Name, Args: args}, from.undoes)]
-}
-
-// Retry asks for something again that failed or was refused.
-func (e *Engine) Retry(ctx context.Context, by Caller, event string, w Wait) (api.Answer, error) {
-	rec, ok := e.journal.Get(event)
-	if !ok || !e.sees(by, rec) || rec.Request == nil {
-		return api.Answer{}, ErrUnknown
-	}
-	if rec.State != api.StateFailed && rec.State != api.StateRefused {
-		return denied(notRepeatable), nil
-	}
-	if rec.Undoes != "" {
-		return e.Undo(ctx, by, rec.Undoes, w)
-	}
-	req := *rec.Request
-	req.Reason = rec.Reason
-	// The mode is the one internal action that is asked for and not undone with.
-	return e.submit(ctx, by, req, w, origin{first: rec.Asked, inside: req.Tool == "hale"})
-}
-
-// SetMode changes how much may be done without asking.
-func (e *Engine) SetMode(ctx context.Context, by Caller, mode string, w Wait) (api.Answer, error) {
-	return e.submit(ctx, by, api.Request{Tool: "hale", Action: "mode", Args: map[string]string{"mode": mode}}, w, origin{inside: true})
-}
-
-// Rules is what the policy comes to for somebody.
-func (e *Engine) Rules(by Caller) api.Rules { return action.Rules(e.policy, e.admin(by)) }
-
-// Mode returns the mode in force.
-func (e *Engine) Mode() policy.Mode { return e.policy.Mode() }
-
-// applyMode is called by the action that changes the mode.
-func (e *Engine) applyMode(m policy.Mode) error {
-	err := e.policy.SetMode(m)
-	e.saveLater()
-	e.out.ModeChanged(e.policy.Mode())
-	if m == policy.Locked {
-		e.stopAll(errLocked)
-	}
-	return err
-}
-
-// saveLater goes on trying to write the mode down as long as the file says something
-// else: when haled leaves before that, the mode in force is forgotten.
-func (e *Engine) saveLater() {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	if e.saving != nil {
-		e.saving.Stop()
-		e.saving = nil
-	}
-	if !e.policy.Unsaved() {
-		return
-	}
-	e.saving = time.AfterFunc(e.Times.Save, func() {
-		if e.policy.Save() == nil {
-			e.log.Info("the mode is saved now")
-		}
-		e.saveLater()
-	})
 }
 
 // Lockdown is the emergency brake: the strictest mode at once, whatever runs is

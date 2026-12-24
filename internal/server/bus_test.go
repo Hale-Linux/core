@@ -71,7 +71,9 @@ func TestReplayEverythingMemoSends(t *testing.T) {
 			}
 		}
 		for _, change := range r.Done() {
-			if mode != policy.Autonomous && !strings.HasPrefix(change, "power ") {
+			// Widgets are of the person's own session, as the power profile is: locked asks.
+			widget := strings.HasPrefix(change, "put saat: ") || strings.HasPrefix(change, "remove saat: ")
+			if mode != policy.Autonomous && !strings.HasPrefix(change, "power ") && !(widget && mode == policy.Hybrid) {
 				t.Errorf("%s: %q happened without consent", mode, change)
 			}
 		}

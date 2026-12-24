@@ -34,6 +34,8 @@ func (f *fake) design(a []string) (string, error) {
 	switch a[0] {
 	case "show":
 		return `{"choices":{}}`, nil
+	case "widget":
+		return f.widget(a[1:], input, now, keep)
 	case "palette":
 		return fmt.Sprintf(`{"file":%q,"colors":[]}`, a[1]), nil
 	case "apply":
@@ -81,6 +83,35 @@ func (f *fake) design(a []string) (string, error) {
 	return keep([]string{"strip"})
 }
 
+// widget keeps a source as one more field. A main.qml with "oops" in it is refused.
+func (f *fake) widget(a []string, input string, now map[string]json.RawMessage, keep func([]string) (string, error)) (string, error) {
+	field, dry := "widgets."+a[1], slices.Contains(a, "--dry-run")
+	had := now[field]
+	switch a[0] {
+	case "show":
+		if had == nil {
+			return `{"ok":false,"errors":[{"field":"name","text":"there is no such widget"}]}`, &ExitError{Code: 1}
+		}
+		return `{"ok":true,"state":"failed","error":{"text":"clock is not defined","file":"main.qml","line":3,"time":5},"source":` + string(had) + `}`, nil
+	case "put":
+		if strings.Contains(input, "oops") {
+			return `{"ok":false,"errors":[{"field":"files.main.qml","text":"line 1: this is not QML"}]}`, &ExitError{Code: 1}
+		}
+		now[field], _ = json.Marshal(json.RawMessage(input)) // as keep writes it
+	case "remove":
+		delete(now, field)
+	}
+	if string(now[field]) == string(had) {
+		return `{"ok":true,"changed":[],"notes":[],"new":false,"title":{"tr":"Saat","en":"Clock"}}`, nil
+	}
+	said := fmt.Sprintf(`{"ok":true,"changed":[%q],"notes":[]`, field+".source")
+	if !dry {
+		said, _ = keep([]string{field + ".source"})
+		said = strings.TrimSuffix(said, "}\n")
+	}
+	return said + fmt.Sprintf(`,"new":%v,"title":{"tr":"Saat","en":"Clock"}}`, had == nil), nil
+}
+
 func (f *fake) inUse() string {
 	if n := len(f.designs); n > 0 && f.designs[n-1] != "{}" {
 		return f.designs[n-1]
@@ -94,6 +125,7 @@ func TestPartsOf(t *testing.T) {
 		"name version nonsense.x":        {"", ""},
 		"icons":                          {"Simgeler", "Icons"},
 		"cursor.size":                    {"İmleç", "The pointer"},
+		"panel.radius widgets.saat.x":    {"Yan panel ve masaüstündeki parçalar", "The side panel and things on the desktop"},
 		"colors.night.accent colors.day": {"Renkler", "Colours"},
 		"colors.night strip.position terminal.size":         {"Renkler, çizgi ve terminal", "Colours, the strip and the terminal"},
 		"look colors fonts wallpaper strip windows":         {"Gece ve gündüz, renkler, yazı tipleri ve 3 şey daha", "Night and day, colours, fonts and 3 more things"},

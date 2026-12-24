@@ -33,6 +33,8 @@ type Def struct {
 	Admin bool
 	// Lane names a queue: actions in the same lane run one after the other.
 	Lane string
+	// Long is set when the assistant needs a long output whole.
+	Long bool
 	// Limit is how long it may take; 0 means a minute.
 	Limit time.Duration
 	// Before says what an action is about while its plan is being made, where that
@@ -47,6 +49,9 @@ type Arg struct {
 	Required bool
 	// Check returns the one way this value is written, or an error for the caller.
 	Check func(string) (string, error)
+	// Large ones can be longer than a request usually is. They are not written into
+	// the journal, so what has one cannot be tried again without the caller.
+	Large bool
 }
 
 // Call is an action with checked arguments, asked for by a person's session.
@@ -168,7 +173,7 @@ func bad(format string, args ...any) error {
 }
 
 // all is the complete list.
-var all = slices.Concat(services, packages, system, snapshots, desktop, design, graphics, network, control)
+var all = slices.Concat(services, packages, system, snapshots, desktop, design, widgets, graphics, network, control)
 
 var byName = func() map[string]*Def {
 	m := make(map[string]*Def, len(all))
@@ -228,6 +233,23 @@ func Resolve(req api.Request, inside bool) (*Def, map[string]string, error) {
 		}
 	}
 	return d, args, nil
+}
+
+// Large reports whether an action that can be asked for takes a large argument.
+func Large(tool, name string) bool {
+	d := byName[tool+"."+name]
+	return d != nil && !d.Internal && slices.ContainsFunc(d.Args, func(a Arg) bool { return a.Large })
+}
+
+// Slim returns a request without its large arguments, for the journal.
+func (d *Def) Slim(req api.Request) api.Request {
+	for _, a := range d.Args {
+		if a.Large {
+			req.Args = maps.Clone(req.Args)
+			delete(req.Args, a.Name)
+		}
+	}
+	return req
 }
 
 // knownArgs lists the arguments of all actions of a tool. A model may well send

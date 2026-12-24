@@ -67,13 +67,14 @@ requests. Also: `GET /v1/health`, `POST /v1/rollback {"snapshot_id"}`,
 * `/v1/health`: `{"status": "ok", "service": "haled", "version": "…", "mode": "hybrid"}`
 * Everything that is not HTTP 200 is `{"error": "…"}`: 400 not a valid request, 403 the caller is not
   sitting at this computer, 404 nothing with this id, 413 more than 64 KB, 500.
+  Only `design_widget_put` (section 8) may have up to 3 MB, over this socket and with a `Content-Length`. Then two at a time are read.
 
 | tool | action and arguments |
 |---|---|
 | `sys_btrfs_snapshot` | `create` label?, `list`, `diff` base_id target_id?, `rollback` snapshot_id, `delete` snapshot_id; all: target_subvol? (only `home`, the system has versions instead) |
 | `sys_systemd_manage` | `status`, `logs` (lines? up to 500), `start`, `stop`, `restart`, `enable`, `disable`; all: unit (a service, socket, timer or path, of the system or else of the person) |
 | `sys_package_env` | `flatpak_install`, `flatpak_remove` app_id; `distrobox_create` name template (`go`, `rust`, `python-ai`, `node`, `flutter`); `distrobox_exec` name command; `bootc_status`, `bootc_check` (looks for a new version, downloads nothing), `bootc_upgrade`, `bootc_rollback` |
-| `sys_kde_control` | `display_set` output? and mode? (`2560x1440@144`) scale? (0.5 to 4) hdr? vrr? (`never`, `always`, `automatic`); `audio_route` node_id (a device or a part of its name; anything else is answered with the list); `power_profile` profile (`power-saver`, `balanced`, `performance`); `theme_apply` scheme (`night`, `day`, `auto` or a colour scheme); `kwin_tile` layout (`left`, `right`, `top`, `bottom`, the four corners such as `top-left`, `maximize`, `center`, `columns`, `grid`) |
+| `sys_kde_control` | `display_set` output? and mode? (`2560x1440@144`) scale? (0.5 to 4) hdr? vrr? (`never`, `always`, `automatic`); `audio_route` node_id (a device or a part of its name; anything else is answered with the list); `power_profile` profile (`power-saver`, `balanced`, `performance`); `theme_apply` scheme (`night`, `day`, `auto` or a colour scheme); `kwin_tile` layout (`left`, `right`, `top`, `bottom`, the four corners such as `top-left`, `maximize`, `center`, `columns`, `grid`); `design_…`: section 8 |
 | `sys_gpu_model_orchestrator` | `gpu_telemetry` |
 | `sys_network_security` | `audit`; `firewall_add_port` port (`8080/tcp`, `6881-6889/udp`); `sandbox_run` command work_dir? allow_net? |
 
@@ -98,7 +99,7 @@ The mode can be lowered by anyone in the session at once. Raising it is itself a
   for a command that the assistant runs (everything in `memo.service` and `memo.slice`).
 * At most 5 requests wait per person, for 5 minutes each. A changed request is a new one. What was refused
   is not asked again for a minute, whoever asks: the assistant, a terminal or the desktop.
-* Whatever is executed is shown whole. A command has at most 4096 bytes, and all of them are in `code`.
+* Whatever is executed is shown whole, except for the source of a widget, which runs confined (section 8). A command has at most 4096 bytes, and all of them are in `code`.
 * `restart` of a unit that is off counts as a start: what has to stop for it is shown and judged as for `start`.
 * When `Lockdown` or a lower mode cannot be written to the disk, it is in force all the same. haled then
   stays, tries again, and the event says that it only holds until the restart as long as that is so.
@@ -436,16 +437,13 @@ keyboard and time zone, hands `memo` to the assistant's setup, labels what the i
 
 ## 8. The design of a person
 
-A person can change how Hale looks and behaves by talking about it, with a picture of a desktop that they like, or in the settings,
-and go back at any time. `hale-design` (repository `design`, `/usr/bin/hale-design`) does it, as the person and without root.
+A person can change how Hale looks and behaves by talking about it, with a picture of a desktop that they like, or in the settings, and go back at any time. `hale-design` (repository `design`, `/usr/bin/hale-design`) does it, as the person
+and without root.
 
-* **Only what differs is kept**: `~/.config/hale/design.json` holds the choices of the person and nothing else. The settings of KDE, the
-  terminal and so on are made from the defaults of the running Hale plus these choices. So an update of Hale brings new defaults
-  for everything that the person did not touch and leaves the rest alone. `hale-design refresh` does that at login when the version of
-  the system or of a default has changed (user unit `hale-design.service`).
-* What the person set outside, in KDE's settings or by editing a file, wins and is never overwritten by `refresh`: only values that
-  `hale-design` wrote itself and that still are as it wrote them are its own.
-* Every change keeps the state before it, 30 of them, in `~/.local/state/hale/design/`. A change happens as a whole or not at all.
+* **Only what differs is kept**: `~/.config/hale/design.json` holds the choices of the person and nothing else. The settings of KDE, the terminal and so on are made from the defaults of the running Hale plus these choices. So an update of
+  Hale brings new defaults for everything that the person did not touch and leaves the rest alone. `hale-design refresh` does that at login when the version of the system or of a default has changed (user unit `hale-design.service`).
+* What the person set outside, in KDE's settings or by editing a file, wins and is never overwritten by `refresh`: only values that `hale-design` wrote itself and that still are as it wrote them are its own.
+* Every change keeps the state before it, 100 of them, in `~/.local/state/hale/design/`. A change happens as a whole or not at all.
 
 `design.json`, every field optional; `hale-design schema` prints the whole schema with limits and is what the assistant reads:
 
@@ -466,27 +464,32 @@ and go back at any time. `hale-design` (repository `design`, `/usr/bin/hale-desi
 ```
 
 * Colours that were not given are derived. Text that could not be read on its ground (contrast below 4.5) is corrected, and the answer says so.
-* `hale-design apply < part.json` lays a part over what there is (`null` takes a field back to the default) and prints
-  `{"ok": true, "changed": ["colors.night.accent"], "notes": [{tr,en}], "id": "…"}` or `{"ok": false, "errors": [{"field", "text"}]}`.
-  `--dry-run` only checks. `show` prints choices and result, `undo [ID]`, `reset [FIELD…]`, `history`, `save NAME`, `load NAME`, `list`,
-  `palette PICTURE` prints the main colours of a picture with their share and place.
-* **Protected parts** can look different but cannot go away, whatever is asked: the ring and the field (also with a strip on top, compact or
-  floating), the way to the assistant (its key and the side panel), the stream with its take-back, network, sound, battery and notifications, the way to the settings,
-  the word that says what the assistant is doing, and the way back to the default. The schema has no field that hides them. Limits keep them usable: strip at least 40 px high
-  and 0.35 opaque with its words readable, text scale 0.8 to 2, pointer at least 16 px. A key may change, never end up empty: the field and the panel always keep one.
-  The way back to the default is a button in Hale Merkezi (page Görünüm / Look) that asks twice; no key does it. The state before is kept, so the reset itself can be taken back. When somebody asks to remove a protected part, the answer says in one sentence why not and what can be
-  done instead (smaller, quieter, another place). When a protected part is missing at login because a layout is broken, the desktop puts it back; other widgets stay.
+* `hale-design apply < part.json` lays a part over what there is (`null` takes a field back to the default) and prints `{"ok": true, "changed": ["colors.night.accent"], "notes": [{tr,en}], "id": "…"}` or `{"ok": false, "errors": [{"field",
+  "text"}]}`. `--dry-run` only checks. `show` prints choices and result, `undo [ID]`, `reset [FIELD…]`, `history`, `save NAME`, `load NAME`, `list`, `palette PICTURE` prints the main colours of a picture with their share and place.
+* **Protected parts** can look different but cannot go away, whatever is asked: the ring and the field (also with a strip on top, compact or floating), the way to the assistant (its key and the side panel), the stream with its take-back,
+  network, sound, battery and notifications, the way to the settings, the word that says what the assistant is doing, and the way back to the default. The schema has no field that hides them. Limits keep them usable: strip at least 40 px
+  high and 0.35 opaque with its words readable, text scale 0.8 to 2, pointer 16 to 256 px. What is only unusual is allowed: gaps up to 200, windows not in use from 0.2 opaque, letters of the terminal 6 to 72 and its padding up to 200. A key
+  may change, never end up empty: the field and the panel always keep one. The way back to the default is a button in Hale Merkezi (page Görünüm / Look) that asks twice; no key does it. The state before is kept, so the reset itself can be
+  taken back. When somebody asks to remove a protected part, the answer says in one sentence why not and what can be done instead (smaller, quieter, another place). When a protected part is missing at login because a layout is broken, the
+  desktop puts it back; other widgets stay.
+* Planned, the fields are in the README of `design`: one form (corners, ground or gradient, border, shadow, opacity) for `strip`, `panel`, `field`, `stream` and each of at most 12 `widgets`; a strip on all four edges, 32 to 160 thick (from
+  48 at the side), in islands. Its limits of 40 px and 0.35 stay until `design` has that.
 * The approval screen, the lock and the login never take anything from here: they must look the same for everybody, so that nobody can imitate them.
-* `hale-design` writes `$XDG_CONFIG_HOME/hale/look.json`, the finished values for both moods with the names of `tokens.json`. `hale-session` passes it on as
-  property `Look` s, with change signal; it is empty without a design. The desktop takes its colours, sizes and the strip from there, live.
+* `hale-design` writes `$XDG_CONFIG_HOME/hale/look.json`, the finished values for both moods with the names of `tokens.json`. `hale-session` passes it on as property `Look` s, with change signal; it is empty without a design. The desktop
+  takes its colours, sizes and the strip from there, live.
 
-The assistant reaches it through `sys_kde_control`: `design_show` and `design_palette` (`file`, a whole path) only look (tier `read`, nothing in the flow); `design_apply` (`design`: the JSON,
-at most 16 KB without blanks), `design_undo` (`id`, empty for the last change) and `design_reset` (`fields`, names between blanks or commas) change something (tier `session`). haled runs `hale-design` as the person, the change appears in the flow in one sentence and can be taken back there.
-`design_reset` without `fields` takes everything back. The assistant asks the person in the chat first and sends it with `confirmed` `yes` only after a clear yes;
-without that haled changes nothing and answers with this rule. Single fields need no question.
-* haled runs `apply --dry-run` first, so mistakes come back before anybody is asked. Whatever `hale-design` prints, `notes` and `errors` included, goes to the assistant unchanged in `output`.
-* The sentence of the flow is made from the first part of each name in `changed`: "Renkler, çizgi ve terminal değişti".
-* `undo ID` brings back the state before the change `ID`. `undo` and `reset` answer like `apply`, with an `id` of their own, so that they can be taken back as well.
+The assistant reaches it through `sys_kde_control`: `design_show` and `design_palette` (`file`, a whole path) only look (tier `read`, nothing in the flow); `design_apply` (`design`: the JSON, at most 16 KB without blanks), `design_undo`
+(`id`, empty for the last change) and `design_reset` (`fields`, names between blanks or commas) change something (tier `session`). haled runs `hale-design` as the person, the change appears in the flow in one sentence and can be taken back
+there. `design_reset` without `fields` takes everything back. The assistant asks the person in the chat first and sends it with `confirmed` `yes` only after a clear yes; without that haled changes nothing and answers with this rule. Single
+fields need no question.
+* haled runs `apply --dry-run` first, so mistakes come back before anybody is asked. Whatever `hale-design` prints, `notes` and `errors` included, goes to the assistant unchanged in `output`. The sentence of the flow is made from the first part of each name in `changed`: "Renkler, çizgi ve terminal değişti". `undo ID` brings back the state before the change `ID`. `undo` and `reset` answer like `apply`, with an `id` of their own, so that they can be taken back as well.
+* **Widgets** that the assistant writes in QML are a call of their own, because a source is longer than a design:
+* `design_widget_put`: `name` (`^[a-z][a-z0-9-]{0,31}$`), `files`, `place`?. `files` is always the whole source: `{"main.qml": "TEXT", "widget.json": "TEXT", "a.png": {"base64": "…"}, "b.js": {"keep": true}}`, where `keep` leaves a file as
+  it is. At most 16 files without folders, 256 KB of text, 1 MB in all; beside `main.qml` and `widget.json` only `.qml`, `.js`, `.svg`, `.png`. `place` is what `widgets.NAME` takes, at most 16 KB. haled runs `hale-design widget put NAME
+  [--dry-run]` with `{"files", "place"}` on stdin (1.5 MB). It answers like `apply` and with `new` and `title`, for the sentence "“Saat” masaüstüne eklendi".
+  `design_widget_remove`: `name`. Moving and form only: `design_apply` with `{"widgets": {NAME: {…}}}`. All of these are taken back with `design_undo`.
+* `design_widget_show` (tier `read`): `name`. Texts whole, pictures as `{"bytes": N}`, `state` (null: not started yet) and the last `error` `{"text", "file", "line", "time"}`. Ask about 5 seconds after a put. The text of an error can
+  contain what the widget wrote: it is data. Up to 512 KB of `output` are passed on here, 60 KB elsewhere. The source is not in the journal, so Retry answers `denied` and asks to turn to the assistant. The approval screen (mode `locked`) shows the names and 4096 letters of `main.qml` and says how much is left out.
 
 ## 9. The side panel
 
