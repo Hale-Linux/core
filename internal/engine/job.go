@@ -22,6 +22,7 @@ type job struct {
 	id     string
 	key    string
 	by     Caller
+	asker  api.Asker // who asked at first
 	def    *action.Def
 	req    api.Request // as it is performed
 	undoes string

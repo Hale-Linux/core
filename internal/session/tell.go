@@ -15,6 +15,7 @@ import (
 
 var (
 	waitsMemo  = text.New("Memo onayını bekliyor", "Memo is waiting for your approval")
+	waitsKnown = text.New("%s onayını bekliyor", "%s is waiting for your approval")
 	waitsOther = text.New("Bir program onayını bekliyor", "A program is waiting for your approval")
 	openIt     = text.New("Onay ekranını aç", "Open the approval screen")
 	giveUp     = text.New("Vazgeç", "Cancel")
@@ -29,6 +30,10 @@ var (
 // Programs that ask on behalf of a person who is looking: haled opens the approval
 // screen for them by itself.
 var direct = map[string]bool{"Hale": true, "Terminal (hale)": true}
+
+// fromMemo reports whether the assistant asks, and not a program that is only
+// called like it.
+func fromMemo(p api.Pending) bool { return p.Asked.Known && p.Asked.Who == "Memo" }
 
 // seen tells whether somebody has looked at the request since a moment.
 func (l *Live) seen(since time.Time) bool {
@@ -84,12 +89,14 @@ func (l *Live) try(what string, do func() error) {
 
 // tellPending says that something waits for the approval screen.
 func (l *Live) tellPending(p api.Pending) {
-	if direct[p.Asked.Who] || !l.waits(p.ID) || l.seen(time.UnixMilli(p.Created)) {
+	if p.Asked.Known && direct[p.Asked.Who] || !l.waits(p.ID) || l.seen(time.UnixMilli(p.Created)) {
 		return
 	}
 	title := waitsOther
-	if p.Asked.Who == "Memo" {
+	if fromMemo(p) {
 		title = waitsMemo
+	} else if p.Asked.Known {
+		title = waitsKnown.With(p.Asked.Who)
 	}
 	l.tell(p.ID, notify.Message{Title: title.In(l.Lang), Text: p.Title.In(l.Lang), Stay: true,
 		Actions: []notify.Action{l.action(notify.Default, openIt), l.action("open", openIt), l.action("no", giveUp)}},

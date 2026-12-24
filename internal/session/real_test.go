@@ -51,9 +51,9 @@ func setUpReal(t *testing.T, think func(memotest.Question) memotest.Reply) *real
 	s := server.New(slog.New(slog.DiscardHandler), "test")
 	s.Who = func(_ uint32, pid int32) engine.Caller {
 		if int(pid) == os.Getpid() {
-			return engine.Caller{UID: worldtest.Deniz, Actor: api.ActorUser, Who: "Hale", Direct: true}
+			return engine.Caller{UID: worldtest.Deniz, Actor: api.ActorUser, Asker: api.Asker{Who: "Hale", Known: true}, Direct: true}
 		}
-		return engine.Caller{UID: worldtest.Deniz, Actor: api.ActorMemo, Who: "Memo"}
+		return engine.Caller{UID: worldtest.Deniz, Actor: api.ActorMemo, Asker: api.Asker{Who: "Memo", Known: true}}
 	}
 	r.engine = engine.New(r.computer.World(t, p), j, r.computer, s, slog.New(slog.DiscardHandler))
 	s.Engine = r.engine
@@ -144,7 +144,7 @@ func TestRealApproval(t *testing.T) {
 		t.Fatalf("got %+v, %+v", now, now.Pending)
 	}
 	waiting := r.engine.Pending(engine.Caller{UID: worldtest.Deniz})
-	if len(waiting) != 1 || waiting[0].ID != now.Pending.ID || waiting[0].Asked != (api.Asked{Who: "Memo", Quote: headphones}) {
+	if len(waiting) != 1 || waiting[0].ID != now.Pending.ID || waiting[0].Asked != (api.Asked{Asker: api.Asker{Who: "Memo", Known: true}, Quote: headphones}) {
 		t.Fatalf("haled has %+v", waiting)
 	}
 	if err := r.engine.Approve(t.Context(), waiting[0].ID, waiting[0].Hash, waiting[0].Needs); err != nil {

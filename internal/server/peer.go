@@ -5,7 +5,6 @@ package server
 import (
 	"errors"
 	"net"
-	"path"
 	"syscall"
 
 	"github.com/Hale-Linux/core/internal/api"
@@ -37,21 +36,13 @@ func peer(c net.Conn) (*syscall.Ucred, error) {
 // callerOf names a caller. Only the uid decides about anything. The name of the
 // program is for the eyes of the person, who sees what is asked for as well.
 func callerOf(uid uint32, pid int32) engine.Caller {
-	by := engine.Caller{UID: uid, Actor: api.ActorUser}
-	exe := origin.Program(pid)
-	switch {
-	case uid == 0:
-		by.Actor, by.Who = api.ActorSystem, "Hale"
-	case origin.Memo(pid): // also when it uses the hale command in its shell
-		by.Actor, by.Who = api.ActorMemo, "Memo"
-	case exe == "/usr/bin/hale":
-		by.Who, by.Direct = "Terminal (hale)", true
-	case exe == "/usr/libexec/hale/hale-session":
-		by.Who, by.Direct = "Hale", true
-	case exe == "":
-		by.Who = "?"
-	default:
-		by.Who = text.Clean(path.Base(exe), 40)
+	if uid == 0 {
+		return engine.Caller{Actor: api.ActorSystem, Asker: api.Asker{Who: "Hale", Known: true}}
+	}
+	a := origin.Here.Asker(uid, pid)
+	by := engine.Caller{UID: uid, Actor: api.ActorUser, Direct: a.Direct, Asker: api.Asker{Who: a.Name.In(text.EnvLang()), Known: a.Known, Path: a.Path}}
+	if a.Memo { // also when it uses the hale command in its shell
+		by.Actor = api.ActorMemo
 	}
 	return by
 }

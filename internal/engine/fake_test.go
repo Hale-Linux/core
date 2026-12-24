@@ -18,8 +18,8 @@ import (
 const deniz, ada, child = worldtest.Deniz, worldtest.Ada, worldtest.Child
 
 var (
-	memo   = Caller{UID: deniz, Actor: api.ActorMemo, Who: "Memo"}
-	person = Caller{UID: deniz, Actor: api.ActorUser, Who: "hale", Direct: true}
+	memo   = Caller{UID: deniz, Actor: api.ActorMemo, Asker: api.Asker{Who: "Memo", Known: true}}
+	person = Caller{UID: deniz, Actor: api.ActorUser, Asker: api.Asker{Who: "Terminal (hale)", Known: true}, Direct: true}
 )
 
 // bench is an engine on a computer that does not exist.

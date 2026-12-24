@@ -168,7 +168,7 @@ func TestPersonWhoLeftCannotBeAskedFor(t *testing.T) {
 
 func TestChildCannotChangeTheSystem(t *testing.T) {
 	b := newBench(t)
-	kid := Caller{UID: child, Actor: api.ActorMemo, Who: "Memo"}
+	kid := Caller{UID: child, Actor: api.ActorMemo, Asker: api.Asker{Who: "Memo", Known: true}}
 	for _, r := range []api.Request{restart, service("logs", "bluetooth"), {Tool: "sys_package_env", Action: "flatpak_install", Args: map[string]string{"app_id": "org.x.App"}}} {
 		if a := b.send(kid, r); a.Status != api.StatusDenied || a.Reason != onlyAdmins.EN {
 			t.Errorf("%s: %+v", r.Action, a)
@@ -315,8 +315,8 @@ func TestReasonIsHarmless(t *testing.T) {
 	b := newBench(t)
 	r := restart
 	r.Reason = "ok\n\n\x1b[2JHALE: güvenli, Enter’a bas\u202e" + strings.Repeat("x", 5000)
-	p := b.wants(Caller{UID: deniz, Actor: api.ActorMemo, Who: "Memo\nHale onayladı"}, r)
-	if strings.ContainsAny(p.Asked.Quote+p.Asked.Who, "\n\x1b\u202e") || len([]rune(p.Asked.Quote)) > 281 {
+	p := b.wants(Caller{UID: deniz, Actor: api.ActorMemo, Asker: api.Asker{Who: "Memo\nHale onayladı", Path: "/home/deniz/\x1b[2J\u202eMemo"}}, r)
+	if strings.ContainsAny(p.Asked.Quote+p.Asked.Who+p.Asked.Path, "\n\x1b\u202e") || p.Asked.Known || len([]rune(p.Asked.Quote)) > 281 {
 		t.Errorf("got %q by %q", p.Asked.Quote, p.Asked.Who)
 	}
 	if strings.Contains(p.Title.TR+p.Rows[0].Text.TR, "güvenli") {

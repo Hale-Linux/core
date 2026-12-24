@@ -26,7 +26,7 @@ import (
 type Caller struct {
 	UID   uint32
 	Actor string // one of the Actor values of the api package
-	Who   string // the name of the program, for the approval screen
+	Asker api.Asker
 	// Direct is set when the person asked for it with their own hands, on the
 	// desktop or in a terminal, and expects to be asked back.
 	Direct bool
@@ -145,9 +145,10 @@ func (e *Engine) Submit(ctx context.Context, by Caller, req api.Request, w Wait)
 
 // origin says where a request comes from when it does not come from outside.
 type origin struct {
-	undoes string // the event it takes back
-	own    bool   // that event is one of the same person
-	inside bool   // the engine made it up itself: internal actions are fine
+	undoes string     // the event it takes back
+	own    bool       // that event is one of the same person
+	first  *api.Asker // who asked at first, if that was before
+	inside bool       // the engine made it up itself: internal actions are fine
 }
 
 // submit starts or joins a job.
@@ -197,10 +198,14 @@ func (e *Engine) start(by Caller, def *action.Def, req api.Request, reason strin
 	if mine >= maxJobs {
 		return nil, denied(tooMany)
 	}
-	j := &job{id: id.New(), key: key, by: by, def: def, req: req, undoes: from.undoes, own: from.own, reason: reason,
+	j := &job{id: id.New(), key: key, by: by, asker: by.Asker, def: def, req: req, undoes: from.undoes, own: from.own, reason: reason,
 		done: make(chan struct{}), asked: make(chan struct{})}
+	if from.first != nil {
+		j.asker = *from.first
+	}
+	j.asker.Who, j.asker.Path = text.Clean(j.asker.Who, 40), text.Code(j.asker.Path, 4096)
 	j.rec = journal.Record{Request: &req, Undoes: from.undoes, Event: api.Event{ID: j.id, Time: e.world.Now().UnixMilli(), Actor: by.Actor, UID: by.UID,
-		Tool: def.Tool, Action: def.Name, Undo: api.UndoNo, Reason: reason}}
+		Tool: def.Tool, Action: def.Name, Undo: api.UndoNo, Reason: reason, Asked: &j.asker}}
 	var ctx context.Context
 	ctx, j.stop = context.WithCancelCause(context.Background())
 	e.jobs[key] = j
@@ -299,7 +304,7 @@ func (e *Engine) Undo(ctx context.Context, by Caller, event string, w Wait) (api
 	}
 	req := *rec.Back
 	req.Reason = rec.Reason
-	from := origin{undoes: rec.ID, own: rec.UID == by.UID, inside: true}
+	from := origin{undoes: rec.ID, own: rec.UID == by.UID, first: rec.Asked, inside: true}
 	if rec.Undo != api.UndoYes {
 		// Whoever asked for this a moment ago may only want to hear how it went.
 		if j := e.unheard(by, req, from); j != nil && !w.Fresh {
@@ -336,7 +341,7 @@ func (e *Engine) Retry(ctx context.Context, by Caller, event string, w Wait) (ap
 	req := *rec.Request
 	req.Reason = rec.Reason
 	// The mode is the one internal action that is asked for and not undone with.
-	return e.submit(ctx, by, req, w, origin{inside: req.Tool == "hale"})
+	return e.submit(ctx, by, req, w, origin{first: rec.Asked, inside: req.Tool == "hale"})
 }
 
 // SetMode changes how much may be done without asking.
@@ -371,7 +376,7 @@ func (e *Engine) Lockdown(ctx context.Context, by Caller) error {
 	e.out.ModeChanged(policy.Locked)
 	rec := journal.Record{Event: api.Event{ID: id.New(), Time: e.world.Now().UnixMilli(), Actor: api.ActorUser, UID: by.UID, Tool: "hale", Action: "mode",
 		Title: text.New("Memo kilitlendi", "Memo is locked"), Detail: text.New("Süren işler durduruldu.", "What was running was stopped."),
-		State: api.StateDone, Undo: api.UndoNo}}
+		State: api.StateDone, Undo: api.UndoNo, Asked: &by.Asker}}
 	e.record(rec)
 	return ctx.Err()
 }

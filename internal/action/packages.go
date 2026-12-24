@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Hale-Linux/core/internal/api"
+	"github.com/Hale-Linux/core/internal/entry"
 	"github.com/Hale-Linux/core/internal/policy"
 	"github.com/Hale-Linux/core/internal/text"
 )
@@ -80,8 +81,8 @@ func (w *World) installed(id string) bool {
 // another the last meaningful part of its id has to do.
 func (w *World) appName(id string) text.T {
 	if raw, err := os.ReadFile(w.path("/var/lib/flatpak/exports/share/applications/" + id + ".desktop")); err == nil {
-		if name := desktopName(string(raw)); !name.Empty() {
-			return name
+		if e := entry.Parse(string(raw)); !e.Name.Empty() {
+			return e.Name
 		}
 	}
 	parts := strings.Split(id, ".")
@@ -94,31 +95,6 @@ func (w *World) appName(id string) text.T {
 		name = strings.ToUpper(name[:1]) + name[1:]
 	}
 	return text.Same(text.Clean(name, 40))
-}
-
-// desktopName reads the name out of a .desktop file.
-func desktopName(content string) text.T {
-	var name text.T
-	main := false
-	for line := range strings.Lines(content) {
-		line = strings.TrimSpace(line)
-		if strings.HasPrefix(line, "[") {
-			main = line == "[Desktop Entry]"
-		}
-		if !main {
-			continue
-		}
-		if v, ok := strings.CutPrefix(line, "Name="); ok {
-			name.EN = text.Clean(v, 40)
-		}
-		if v, ok := strings.CutPrefix(line, "Name[tr]="); ok {
-			name.TR = text.Clean(v, 40)
-		}
-	}
-	if name.TR == "" {
-		name.TR = name.EN
-	}
-	return name
 }
 
 var (

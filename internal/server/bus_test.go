@@ -85,7 +85,7 @@ func TestSystemBus(t *testing.T) {
 		r.Engine.Times.Hold = 50 * time.Millisecond
 		r.Start = func() error { started <- struct{}{}; return nil }
 	})
-	r.as(engine.Caller{UID: worldtest.Deniz, Actor: api.ActorUser, Who: "Hale", Direct: true})
+	r.as(engine.Caller{UID: worldtest.Deniz, Actor: api.ActorUser, Asker: api.Asker{Who: "Hale", Known: true}, Direct: true})
 	if err := r.ServeBus(bus.Connect()); err != nil {
 		t.Fatal(err)
 	}

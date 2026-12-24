@@ -24,7 +24,7 @@ type Request struct {
 	TargetSubvol string            `json:"target_subvol,omitempty"`
 	// Approved is accepted and means nothing: only the approval screen approves.
 	Approved bool `json:"approved,omitempty"`
-	// Reason is what the person asked for, as the caller claims it.
+	// Reason says why, in the words of the caller.
 	Reason string `json:"reason,omitempty"`
 }
 
@@ -89,6 +89,9 @@ type Event struct {
 	State  string `json:"state"`
 	Undo   string `json:"undo"`
 	Reason string `json:"reason"`
+	// Asked is who asked first, also when somebody else tries it again or takes it
+	// back. The words that came with it are in Reason.
+	Asked *Asker `json:"asked,omitempty"`
 	// Progress is there while something runs and somebody knows how far it is.
 	Progress *Progress `json:"progress,omitempty"`
 }
@@ -150,10 +153,21 @@ type PendingUndo struct {
 	Text     text.T `json:"text"`
 }
 
+// Asker is the program that asks.
+type Asker struct {
+	Who string `json:"who"`
+	// Known is set when haled has verified the name. Otherwise it is the name of a
+	// file, and Path says of which one.
+	Known bool   `json:"known"`
+	Path  string `json:"path"`
+}
+
 // Asked tells who wants it and why.
 type Asked struct {
-	Who   string `json:"who"`
-	Quote string `json:"quote"`
+	Asker
+	// Account is the login name of the person, while there is more than one of them.
+	Account string `json:"account"`
+	Quote   string `json:"quote"` // the words of the program
 }
 
 // Step is one thing the assistant did on the way to an answer.

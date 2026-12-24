@@ -435,3 +435,45 @@ func TestRootIsNotAsked(t *testing.T) {
 		t.Errorf("everybody may see what the computer did by itself: %+v", events)
 	}
 }
+
+// Trying something again or taking it back does not change who wanted it, and why.
+func TestFirstAskerStays(t *testing.T) {
+	stranger := Caller{UID: deniz, Actor: api.ActorUser, Asker: api.Asker{Who: "Memo", Path: "/home/deniz/Memo"}}
+	for _, by := range []Caller{memo, stranger} {
+		b := newBench(t)
+		r := service("stop", "bluetooth")
+		r.Reason = "bluetooth pili bitiriyor"
+		first := b.wants(by, r)
+		want := api.Asked{Asker: by.Asker, Quote: r.Reason}
+		if first.Asked != want {
+			t.Errorf("got %+v, want %+v", first.Asked, want)
+		}
+		if err := b.Refuse(first.ID); err != nil {
+			t.Fatal(err)
+		}
+		b.start() // it is known after a restart, too
+		b.Times.Cool = 0
+		if e := b.event(first.ID); e.Asked == nil || *e.Asked != by.Asker || e.Reason != r.Reason || e.Actor != by.Actor {
+			t.Errorf("got %+v, %+v", e, e.Asked)
+		}
+
+		again := b.retry(person, first.ID)
+		p := b.Pending(person)[0]
+		if p.ID != again.SnapshotID || p.Asked != want {
+			t.Errorf("tried again from the desktop: %+v", p.Asked)
+		}
+		if e := b.event(p.ID); e.Actor != api.ActorUser || *e.Asked != by.Asker {
+			t.Errorf("got %+v, %+v", e, e.Asked)
+		}
+		b.approve(p)
+		eventually(t, "it is done", func() bool { return b.event(p.ID).State == api.StateDone })
+
+		back := b.undo(person, p.ID)
+		q := b.Pending(person)[0]
+		if q.ID != back.SnapshotID || q.Asked != want {
+			t.Errorf("taken back from the desktop: %+v", q.Asked)
+		}
+		b.approve(q)
+		eventually(t, "it is as before", func() bool { return b.event(p.ID).State == api.StateUndone })
+	}
+}

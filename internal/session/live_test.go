@@ -214,7 +214,7 @@ func TestStop(t *testing.T) {
 	r.ring(Working, "Komut çalıştırıyor")
 	r.haled.asks("P1", "Memo", "uyu", deniz)
 	r.haled.asks("P2", "Memo", "başka bir şey", deniz)
-	r.haled.asks("P3", "firefox", "uyu", deniz)
+	r.haled.asks("P3", "~/Memo", "uyu", deniz)
 	r.haled.asks("P4", "Memo", "uyu", deniz)
 	r.soon("all of them wait", func() bool { return r.desk.view().Pending == 4 })
 	if err := r.Cancel(id); err != nil {

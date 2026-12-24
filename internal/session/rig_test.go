@@ -282,12 +282,17 @@ func (h *haled) does(e api.Event) {
 	hear("EventsChanged", 0)
 }
 
-// asks puts something before the person.
+// asks puts something before the person. haled does not know a program that begins
+// with a tilde.
 func (h *haled) asks(id, who, reason string, uid uint32) {
+	asker := api.Asker{Who: strings.TrimPrefix(who, "~/"), Known: !strings.HasPrefix(who, "~/")}
+	if !asker.Known {
+		asker.Path = "/home/deniz/" + asker.Who
+	}
 	h.mu.Lock()
 	h.waiting = append([]api.Pending{{ID: id, UID: uid, Created: time.Now().UnixMilli(), Title: text.New("Bluetooth yeniden başlatılacak", "Bluetooth will restart"),
 		Rows: []api.Row{{Text: text.New("Hizmet kapanıp yeniden açılır.", "The service restarts.")}, {Text: text.New("Kulaklık kopar.", "Headphones drop.")}},
-		Undo: api.PendingUndo{Text: text.New("Geri almak gerekmez.", "Nothing to undo.")}, Asked: api.Asked{Who: who, Quote: reason}}}, h.waiting...)
+		Undo: api.PendingUndo{Text: text.New("Geri almak gerekmez.", "Nothing to undo.")}, Asked: api.Asked{Asker: asker, Quote: reason}}}, h.waiting...)
 	hear := h.hear
 	h.mu.Unlock()
 	hear("PendingChanged", 1)

@@ -39,7 +39,7 @@ func haled(t *testing.T, conn *dbus.Conn) (*engine.Engine, *worldtest.Computer) 
 	}
 	s := server.New(slog.New(slog.DiscardHandler), "test")
 	s.Who = func(uint32, int32) engine.Caller {
-		return engine.Caller{UID: worldtest.Deniz, Actor: api.ActorUser, Who: "Hale", Direct: true}
+		return engine.Caller{UID: worldtest.Deniz, Actor: api.ActorUser, Asker: api.Asker{Who: "Hale", Known: true}, Direct: true}
 	}
 	s.Engine = engine.New(computer.World(t, p), j, computer, s, slog.New(slog.DiscardHandler))
 	s.Engine.Times.Hold = 50 * time.Millisecond

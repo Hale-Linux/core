@@ -130,9 +130,10 @@ func TestApproval(t *testing.T) {
 	r.haled.asks("P0", "Memo", "başka bir iş", deniz)
 	r.haled.asks("P1", "Memo", "kulaklık bağlanmıyor", deniz)
 	r.haled.asks("P2", "Terminal (hale)", "", deniz)
+	r.haled.asks("P6", "~/Memo", "kulaklık bağlanmıyor", deniz) // only its name is Memo
 	next <- struct{}{}
 	r.ring(Waiting, "Bluetooth yeniden başlatılacak")
-	r.soon("three of them wait", func() bool { return r.desk.view().Pending == 3 })
+	r.soon("four of them wait", func() bool { return r.desk.view().Pending == 4 })
 	now := r.Current()
 	if want := (api.Waiting{ID: "P1", Title: "Bluetooth yeniden başlatılacak", Text: "Hizmet kapanıp yeniden açılır. Kulaklık kopar. Geri almak gerekmez.", Where: "approval"}); now.State != Waiting || now.Pending == nil || *now.Pending != want {
 		t.Errorf("got %+v, %+v", now, now.Pending)
@@ -154,6 +155,7 @@ func TestApproval(t *testing.T) {
 	}
 	r.haled.settle("P1")
 	r.haled.settle("P2")
+	r.haled.settle("P6")
 	next <- struct{}{}
 	if now := r.end(id); now.Pending != nil || now.State != "done" {
 		t.Errorf("at the end: %+v", now)
@@ -164,13 +166,16 @@ func TestApproval(t *testing.T) {
 	r.board.messages = map[uint32]notify.Message{}
 	r.haled.asks("P3", "Memo", "", deniz)
 	r.haled.asks("P4", "Terminal (hale)", "", deniz) // the terminal says it
-	r.haled.asks("P5", "firefox", "", deniz)
-	want := []string{"Bir program onayını bekliyor | Bluetooth yeniden başlatılacak | Onay ekranını aç, Vazgeç", "Memo onayını bekliyor | Bluetooth yeniden başlatılacak | Onay ekranını aç, Vazgeç"}
+	r.haled.asks("P5", "~/Memo", "", deniz)
+	r.haled.asks("P7", "~/Hale", "", deniz) // must not keep quiet about itself
+	r.haled.asks("P8", "Hale Merkezi", "", deniz)
+	const about = " onayını bekliyor | Bluetooth yeniden başlatılacak | Onay ekranını aç, Vazgeç"
+	want := []string{"Bir program" + about, "Bir program" + about, "Hale Merkezi" + about, "Memo" + about}
 	r.soon("messages", func() bool { return slices.Equal(r.board.all(), want) })
 	r.board.choose("open")
 	r.soon("the screen opens", func() bool { return strings.HasSuffix(r.haled.called(), "show") })
 	r.board.choose("no")
-	for _, id := range []string{"P3", "P4", "P5"} {
+	for _, id := range []string{"P3", "P4", "P5", "P7", "P8"} {
 		r.haled.settle(id)
 	}
 	r.soon("the messages go", func() bool { return len(r.board.all()) == 0 })

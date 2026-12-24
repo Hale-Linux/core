@@ -75,7 +75,7 @@ func (e *Engine) enough(j *job) text.T {
 
 func pendingOf(j *job, plan *action.Plan, verdict policy.Verdict, created, expires int64) api.Pending {
 	p := api.Pending{ID: j.id, Created: created, Expires: expires, UID: j.by.UID, Title: plan.Titles.Will, Rows: plan.Rows, Undo: plan.Undo,
-		Needs: api.NeedsHold, Asked: api.Asked{Who: text.Clean(j.by.Who, 40), Quote: j.reason}}
+		Needs: api.NeedsHold, Asked: api.Asked{Asker: j.asker, Quote: j.reason}}
 	if verdict == policy.Password {
 		p.Needs = api.NeedsPassword
 	}

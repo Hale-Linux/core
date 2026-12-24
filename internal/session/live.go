@@ -232,7 +232,7 @@ func (l *Live) mine() []api.Pending {
 	reason := quote(l.req.ask)
 	var out []api.Pending
 	for _, p := range l.pending {
-		if p.Asked.Who == "Memo" && p.Asked.Quote == reason && p.Created >= l.req.began.UnixMilli() {
+		if fromMemo(p) && p.Asked.Quote == reason && p.Created >= l.req.began.UnixMilli() {
 			out = append(out, p)
 		}
 	}

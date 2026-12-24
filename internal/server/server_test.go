@@ -46,7 +46,7 @@ func newRig(t *testing.T, prepare ...func(*rig)) *rig {
 	}
 	t.Cleanup(func() { os.RemoveAll(dir) })
 	r := &rig{t: t, Computer: worldtest.New(), request: filepath.Join(dir, "sysd.sock"), screens: filepath.Join(dir, "approve.sock"),
-		caller: engine.Caller{UID: worldtest.Deniz, Actor: api.ActorMemo, Who: "Memo"}}
+		caller: engine.Caller{UID: worldtest.Deniz, Actor: api.ActorMemo, Asker: api.Asker{Who: "Memo", Known: true}}}
 	p, problem, err := policy.Load("../../data/share/policy.json", filepath.Join(dir, "policy.json"))
 	if err != nil || problem != nil {
 		t.Fatal(err, problem)
@@ -387,7 +387,7 @@ func TestStrangersAtTheApprovalSocket(t *testing.T) {
 func TestScreenIsStartedWhenWanted(t *testing.T) {
 	started := make(chan struct{}, 10)
 	r := newRig(t, func(r *rig) { r.Start = func() error { started <- struct{}{}; return nil } })
-	r.as(engine.Caller{UID: worldtest.Deniz, Actor: api.ActorUser, Who: "hale", Direct: true})
+	r.as(engine.Caller{UID: worldtest.Deniz, Actor: api.ActorUser, Asker: api.Asker{Who: "Terminal (hale)", Known: true}, Direct: true})
 	go r.execute(restart)
 	select {
 	case <-started:
@@ -435,13 +435,14 @@ func TestReadsPeer(t *testing.T) {
 	if got := <-seen; got != [2]int{os.Getuid(), os.Getpid()} {
 		t.Errorf("got %v", got)
 	}
-	if by := callerOf(1000, int32(os.Getpid())); by.Actor != api.ActorUser || by.Direct || by.Who != "server.test" {
-		t.Errorf("an unknown program is called by its name: %+v", by)
+	exe, _ := os.Executable()
+	if by := callerOf(1000, int32(os.Getpid())); by.Actor != api.ActorUser || by.Direct || by.Asker != (api.Asker{Who: "server.test", Path: exe}) {
+		t.Errorf("an unknown program is called by its file: %+v", by)
 	}
-	if by := callerOf(1000, 1<<30); by.Who != "?" || by.Direct {
+	if by := callerOf(1000, 1<<30); by.Asker != (api.Asker{Who: "?"}) || by.Direct {
 		t.Errorf("got %+v", by)
 	}
-	if by := callerOf(0, 1); by.Actor != api.ActorSystem {
+	if by := callerOf(0, 1); by.Actor != api.ActorSystem || !by.Asker.Known {
 		t.Errorf("got %+v", by)
 	}
 }

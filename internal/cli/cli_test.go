@@ -87,7 +87,7 @@ func (w window) Ask(_ context.Context, q string, hear func(kind, text string)) e
 
 func event(id, state, undo, tr, en string) api.Event {
 	return api.Event{ID: id, State: state, Undo: undo, Title: text.New(tr, en), Tool: "sys_systemd_manage", Action: "restart", Actor: "memo",
-		Time: time.Now().Add(-time.Second).UnixMilli(), Detail: text.New("Çalışıyor.", "It is running."), Reason: "bak"}
+		Time: time.Now().Add(-time.Second).UnixMilli(), Detail: text.New("Çalışıyor.", "It is running."), Reason: "bak", Asked: &api.Asker{Who: "Memo", Path: "/home/deniz/Memo"}}
 }
 
 // run returns what the command printed and its exit code.
@@ -129,7 +129,7 @@ func TestShows(t *testing.T) {
 	out, _, _ = run(t, d, "en", "log", "--json", "1")
 	wants(t, out, `"id":"B"`, `"undo":"yes"`)
 	out, _, _ = run(t, d, "tr", "log")
-	wants(t, out, "sys_systemd_manage.restart", "A\n", `İstek: "bak"`)
+	wants(t, out, "sys_systemd_manage.restart", "A\n", "Kim istedi: Memo /home/deniz/Memo\n", `Gerekçe: "bak"`)
 	out, _, _ = run(t, d, "tr", "_undoable")
 	wants(t, out, "1\tKrita kuruldu, ")
 	out, _, _ = run(t, d, "tr", "mode")
