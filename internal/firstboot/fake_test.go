@@ -16,7 +16,11 @@ import (
 const (
 	hash = "$y$j9T$abcdefghijklmnopqrstuv$0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefg"
 	key  = "sk-or-v1-0123456789abcdef"
+	pass = "eyJhbGciOiJSUzI1NiJ9.c2lnbmVkLWlu"
 )
+
+// signedIn is the choice of somebody who signed in to a service during the installation.
+const signedIn = `"memo":{"mode":"subscription","service":"codex","state":{"service":"codex","file":"codex-deniz.json","credential":{"type":"codex","tokens":[{"access":"` + pass + `"}]}}}}`
 
 const plan = `{"version":1,"language":"tr","locale":"tr_TR.UTF-8","timezone":"Europe/Istanbul",
 "keyboard":{"layout":"tr","variant":"f"},

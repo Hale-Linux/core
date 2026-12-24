@@ -114,12 +114,12 @@ func (c *pc) nothingLeaks() {
 		if err != nil {
 			return err
 		}
-		if strings.Contains(string(raw), key) || strings.Contains(string(raw), hash) && filepath.Base(name) != "shadow" {
+		if strings.Contains(string(raw), key) || strings.Contains(string(raw), pass) || strings.Contains(string(raw), hash) && filepath.Base(name) != "shadow" {
 			c.t.Errorf("a secret is in %s", name)
 		}
 		return nil
 	})
-	if seen := c.log.String() + strings.Join(c.commands, "\n"); strings.Contains(seen, hash) || strings.Contains(seen, key) {
+	if seen := c.log.String() + strings.Join(c.commands, "\n"); strings.Contains(seen, hash) || strings.Contains(seen, key) || strings.Contains(seen, pass) {
 		c.t.Error("a secret is in the log or on a command line")
 	}
 }
@@ -227,6 +227,12 @@ func same(name, a, b string) bool {
 }
 
 func TestGoesOnWithoutTheRest(t *testing.T) {
+	t.Run("with a key", func(t *testing.T) { goesOn(t, plan) })
+	before, _, _ := strings.Cut(plan, `"memo"`)
+	t.Run("signed in", func(t *testing.T) { goesOn(t, before+signedIn) })
+}
+
+func goesOn(t *testing.T, plan string) {
 	c := newPC(t, plan)
 	for _, p := range []string{"plymouth", "systemctl", "setup", "restorecon", "cp", "btrfs"} {
 		c.fail[p] = errors.New("exit status 1")

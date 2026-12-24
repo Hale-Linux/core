@@ -75,15 +75,36 @@ func read(root string) (*Plan, error) {
 	return p, nil
 }
 
-// secret lists what must never be written to the log.
+// secrets lists what must never be written to the log, the longest first: one can be
+// a part of another.
 func (p *Plan) secrets() []string {
-	var memo map[string]any
-	list := []string{p.User.PasswordHash}
-	if json.Unmarshal(p.Memo, &memo) == nil {
-		if key, ok := memo["api_key"].(string); ok {
-			list = append(list, key)
+	var memo struct {
+		Key    any `json:"api_key"`
+		SignIn any `json:"state"`
+	}
+	_ = json.Unmarshal(p.Memo, &memo)
+	key, _ := memo.Key.(string)
+	list := []string{p.User.PasswordHash, key}
+	// Only Memo knows which part of a sign-in is what. Short words are names.
+	var look func(any)
+	look = func(part any) {
+		switch part := part.(type) {
+		case string:
+			if len(part) >= 8 {
+				list = append(list, part)
+			}
+		case []any:
+			for _, v := range part {
+				look(v)
+			}
+		case map[string]any:
+			for _, v := range part {
+				look(v)
+			}
 		}
 	}
+	look(memo.SignIn)
+	slices.SortFunc(list, func(a, b string) int { return len(b) - len(a) })
 	return slices.DeleteFunc(list, func(s string) bool { return s == "" })
 }
 
