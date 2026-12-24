@@ -2,8 +2,6 @@ package engine
 
 import (
 	"fmt"
-	"maps"
-	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -348,11 +346,7 @@ func TestNoEventStaysOpen(t *testing.T) {
 			b.event(a.SnapshotID) // it is there by now
 		}
 	}
-	eventually(t, "everything has ended", func() bool {
-		b.Engine.mu.Lock()
-		defer b.Engine.mu.Unlock()
-		return !slices.ContainsFunc(slices.Collect(maps.Values(b.jobs)), func(j *job) bool { return !j.settled() })
-	})
+	b.pending.Wait() // everything has ended and is on the disk
 	book, err := journal.Open(b.dir, 1<<20)
 	if err != nil {
 		t.Fatal(err)
