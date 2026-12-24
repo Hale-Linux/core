@@ -108,7 +108,7 @@ type Live struct {
 // NewLive prepares everything. Nothing happens before Run.
 func NewLive(ctx context.Context, p Parts) *Live {
 	l := &Live{Parts: p, ctx: ctx, view: make(chan struct{}, 1), flow: make(chan struct{}, 1), news: make(chan struct{}, 1), asked: make(chan struct{}, 1), talks: make(chan struct{}, 1), crew: make(chan struct{}, 1), dress: make(chan struct{}, 1),
-		album: &album{dir: p.Copies, log: p.Log}, notices: map[string]uint32{}}
+		album: &album{dir: p.Copies, size: albumSize, log: p.Log}, notices: map[string]uint32{}}
 	l.link = newLink(p.Place, p.Log, l.heard, func() { poke(l.view); poke(l.crew) })
 	l.model, _ = p.Place.known()
 	l.mood, l.choice = p.Looks.Mood()

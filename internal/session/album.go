@@ -80,9 +80,10 @@ func attach(paths []string) (all attached, err error) {
 // album has readable copies of the pictures in chats, in a folder that is only in
 // memory and ends with the session.
 type album struct {
-	dir string
-	log *slog.Logger
-	mu  sync.Mutex
+	dir  string
+	size int64 // there is room for so many bytes
+	log  *slog.Logger
+	mu   sync.Mutex
 }
 
 // fetch returns the copies for the pictures of these messages. When there are too
@@ -103,7 +104,7 @@ func (a *album) fetch(ctx context.Context, c *memo.Client, said []memo.Said) map
 		file := filepath.Join(a.dir, hex.EncodeToString(sum[:16]))
 		info, err := os.Stat(file)
 		if err != nil {
-			info, err = a.copy(ctx, c, path, file, min(maxPicture, albumSize-used))
+			info, err = a.copy(ctx, c, path, file, min(maxPicture, a.size-used))
 		}
 		if errors.Is(err, memo.ErrTooLarge) && used > 0 {
 			break // full
@@ -173,7 +174,7 @@ func (a *album) tidy(keep map[string]string) {
 	}
 	slices.SortFunc(files, func(a, b os.FileInfo) int { return a.ModTime().Compare(b.ModTime()) })
 	for _, f := range files {
-		if total <= albumSize {
+		if total <= a.size {
 			return
 		}
 		if !needed[f.Name()] && os.Remove(filepath.Join(a.dir, f.Name())) == nil {

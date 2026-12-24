@@ -255,10 +255,11 @@ func TestPictures(t *testing.T) {
 func TestAlbum(t *testing.T) {
 	r := answers(setUp(t))
 	r.end(r.ask("uyan"))
+	r.album.size = 48 << 10 // the real size takes too long on a computer that has much to do
 	var all []map[string]any
 	for i := range 5 {
 		path := fmt.Sprint("/sealed/", i)
-		r.memo.Pictures[path] = append([]byte(picture), bytes.Repeat([]byte{byte(i)}, 15<<20)...)
+		r.memo.Pictures[path] = append([]byte(picture), bytes.Repeat([]byte{byte(i)}, 15<<10)...)
 		all = append(all, map[string]any{"role": "user", "content": path, "image_path": path})
 	}
 	r.memo.Pictures["/sealed/text"] = []byte("hello")
@@ -285,7 +286,7 @@ func TestAlbum(t *testing.T) {
 		info, _ := e.Info()
 		size += info.Size()
 	}
-	if size > albumSize || len(entries) != 3 {
+	if size > r.album.size || len(entries) != 3 {
 		t.Errorf("%d copies, %d bytes", len(entries), size)
 	}
 }
