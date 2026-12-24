@@ -11,6 +11,7 @@ import (
 
 	"github.com/Hale-Linux/core/internal/api"
 	"github.com/Hale-Linux/core/internal/restore"
+	"github.com/Hale-Linux/core/internal/text"
 )
 
 func TestRestoreOrder(t *testing.T) {
@@ -26,6 +27,14 @@ func TestRestoreOrder(t *testing.T) {
 	o, err := restore.Read(f.path(restore.File))
 	if err != nil || filepath.Base(o.From) != pointID || filepath.Base(o.Home) != "deniz" || filepath.Dir(o.Keep) != filepath.Dir(o.From) {
 		t.Errorf("got %+v, %v", o, err)
+	}
+	sentence(t, o.Done)
+	sentence(t, o.Failed)
+	// What is read later must not say "today".
+	for _, s := range []text.T{p.Titles.Done, p.Titles.Failed, p.Titles.Refused, o.Done, o.Failed} {
+		if strings.Contains(s.TR, "bugün") || strings.Contains(s.EN, "today") {
+			t.Errorf("tomorrow this is wrong: %+v", s)
+		}
 	}
 }
 

@@ -42,7 +42,9 @@ type point struct {
 	Time  int64  `json:"time"`
 }
 
+// when is for now, date for what is read later as well.
 func (p point) when(w *World) text.T { return moment(time.UnixMilli(p.Time), w.Now()) }
+func (p point) date(w *World) text.T { return day(time.UnixMilli(p.Time).In(w.Now().Location())) }
 
 var monthsTR = []string{"Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"}
 
@@ -52,6 +54,10 @@ func moment(t, now time.Time) text.T {
 	if t.YearDay() == now.YearDay() && t.Year() == now.Year() {
 		return text.New(t.Format("bugün 15.04"), "today at "+t.Format("15:04"))
 	}
+	return day(t)
+}
+
+func day(t time.Time) text.T {
 	return text.New(fmt.Sprintf("%d %s %s", t.Day(), monthsTR[t.Month()-1], t.Format("15.04")), t.Format("2 January at 15:04"))
 }
 
@@ -161,7 +167,7 @@ func pointCreate(_ context.Context, w *World, c Call) (*Plan, error) {
 				_ = drop(ctx, w, c.UID, oldest.ID) // room can also be made next time
 			}
 			res := Result{Output: "snapshot_id: " + p.ID, Back: back(toolSnapshots, "delete", map[string]string{"snapshot_id": p.ID}),
-				Detail: text.New("Ev klasörünün %s olan hâli saklandı.", "Your home folder was kept as it was %s.").WithT(p.when(w))}
+				Detail: text.New("Ev klasörünün %s olan hâli saklandı.", "Your home folder was kept as it was on %s.").WithT(p.date(w))}
 			if name != "" {
 				res.Detail = text.Same(text.Clean(name, 60))
 			}
@@ -248,7 +254,9 @@ func pointRestore(_ context.Context, w *World, c Call) (*Plan, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Plan{Titles: restoreTitles.of(p.when(w)),
+	titles := restoreTitles.of(p.date(w))
+	titles.Will = restoreTitles.Will.WithT(p.when(w))
+	return &Plan{Titles: titles,
 		Undo: api.PendingUndo{Possible: true, Text: text.New("Evet, şimdiki hâli de saklanır.", "Yes, the present state is kept, too.")},
 		Rows: []api.Row{{Label: labelChange, Text: text.New("Ev klasörün %s olan hâline döner.", "Your home folder goes back to how it was %s.").WithT(p.when(w))},
 			row(labelHappens, "Bilgisayarı yeniden başlatınca olur. O zamandan beri yaptığın değişiklikler ev klasöründen kalkar.", "It happens with the next restart. What you changed since then disappears from your home folder.")},
@@ -260,7 +268,8 @@ func pointRestore(_ context.Context, w *World, c Call) (*Plan, error) {
 				err = atomicfile.Write(filepath.Join(dir, kept+".json"), raw, 0o600)
 			}
 			if err == nil {
-				err = restore.Schedule(w.path(restore.File), restore.Order{Home: home, From: filepath.Join(dir, p.ID), Keep: filepath.Join(dir, kept)})
+				err = restore.Schedule(w.path(restore.File), restore.Order{Home: home, From: filepath.Join(dir, p.ID), Keep: filepath.Join(dir, kept), Event: c.Event,
+					Done: text.New("Ev klasörün eski hâline döndü (%s)", "Your home folder went back (%s)").WithT(p.date(w)), Failed: titles.Failed})
 			}
 			if err != nil {
 				return Result{}, problem("Geri dönüş hazırlanamadı.", "Going back could not be prepared.", err.Error())

@@ -54,6 +54,8 @@ type Call struct {
 	// Admin is set when this person administers the computer.
 	Admin bool
 	Args  map[string]string
+	// Event is the event that tells about it, for what ends after a restart.
+	Event string
 	// Again is set when the same plan is made a second time, right before it is
 	// carried out. What was looked up on the network need not be looked up again.
 	Again bool

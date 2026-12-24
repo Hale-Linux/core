@@ -190,7 +190,7 @@ func (e *Engine) makePlan(ctx context.Context, j *job, again bool) (*action.Plan
 	}
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
-	return j.def.Plan(ctx, e.world, action.Call{UID: j.by.UID, Admin: e.admin(j.by), Args: j.req.Args, Again: again})
+	return j.def.Plan(ctx, e.world, action.Call{UID: j.by.UID, Admin: e.admin(j.by), Args: j.req.Args, Event: j.id, Again: again})
 }
 
 func (e *Engine) admin(by Caller) bool { return by.UID == 0 || e.seats.Admin(by.UID) }

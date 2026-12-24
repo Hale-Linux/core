@@ -222,11 +222,19 @@ func restoreHome(log *slog.Logger) error {
 	if err == nil {
 		log.Info("bringing a home folder back", "home", order.Home, "from", order.From)
 	}
-	return restore.Run(context.Background(), restore.File,
-		func(ctx context.Context, from, to string) error {
+	return restore.Run(context.Background(), restore.File, restore.Steps{
+		Snapshot: func(ctx context.Context, from, to string) error {
 			return btrfs(ctx, "subvolume", "snapshot", from, to)
 		},
-		func(ctx context.Context, dir string) error {
+		Freeze: func(ctx context.Context, dir string) error {
 			return btrfs(ctx, "property", "set", "-t", "subvol", dir, "ro", "true")
-		})
+		},
+		Tell: func(o restore.Order, why error) error {
+			book, err := journal.Open("/"+stateDir, journalLimit)
+			if err != nil {
+				return err
+			}
+			return errors.Join(restore.Write(book, o, why), book.Close())
+		},
+	})
 }

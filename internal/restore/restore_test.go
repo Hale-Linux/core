@@ -7,6 +7,10 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/Hale-Linux/core/internal/api"
+	"github.com/Hale-Linux/core/internal/journal"
+	"github.com/Hale-Linux/core/internal/text"
 )
 
 var errDisk = errors.New("the disk is full")
@@ -51,17 +55,19 @@ func TestPowerCut(t *testing.T) {
 			t.Fatal(name, err)
 		}
 		frozen := ""
-		if err := Run(t.Context(), file, copyOf, func(_ context.Context, dir string) error { frozen = dir; return nil }); err != nil {
+		told := []error{}
+		do := Steps{copyOf, func(_ context.Context, dir string) error { frozen = dir; return nil }, func(_ Order, why error) error { told = append(told, why); return nil }}
+		if err := Run(t.Context(), file, do); err != nil {
 			t.Error(name, err)
 		}
-		if letter(o.Home) != "then" || letter(o.Keep) != "now" || letter(o.From) != "then" || frozen != o.Keep {
-			t.Errorf("%s: home %q, kept %q, frozen %q", name, letter(o.Home), letter(o.Keep), frozen)
+		if letter(o.Home) != "then" || letter(o.Keep) != "now" || letter(o.From) != "then" || frozen != o.Keep || len(told) != 1 || told[0] != nil {
+			t.Errorf("%s: home %q, kept %q, frozen %q, told %v", name, letter(o.Home), letter(o.Keep), frozen, told)
 		}
 		// The next start does nothing.
 		if _, err := Read(file); !errors.Is(err, fs.ErrNotExist) {
 			t.Errorf("%s: the order is still there: %v", name, err)
 		}
-		if err := Run(t.Context(), file, nil, nil); err != nil {
+		if err := Run(t.Context(), file, Steps{}); err != nil {
 			t.Error(name, err)
 		}
 	}
@@ -85,8 +91,9 @@ func TestNobodyLosesTheirHome(t *testing.T) {
 		if err := c.before(o); err != nil {
 			t.Fatal(name, err)
 		}
-		if err := Run(t.Context(), file, c.snapshot, freeze); err == nil {
-			t.Errorf("%s: nothing is said", name)
+		told := []error{}
+		if err := Run(t.Context(), file, Steps{c.snapshot, freeze, func(_ Order, why error) error { told = append(told, why); return nil }}); err == nil || len(told) != 1 || told[0] == nil {
+			t.Errorf("%s: %v, told %v", name, err, told)
 		}
 		if letter(o.Home) != "now" {
 			t.Errorf("%s: home %q", name, letter(o.Home))
@@ -115,13 +122,15 @@ func TestOrderStaysWithoutAHome(t *testing.T) {
 		if err := errors.Join(Schedule(file, o), os.RemoveAll(o.Home)); err != nil {
 			t.Fatal(name, err)
 		}
-		if err := Run(t.Context(), file, fails, freeze); err == nil {
-			t.Errorf("%s: nothing is said", name)
+		told := 0
+		tell := func(Order, error) error { told++; return nil }
+		if err := Run(t.Context(), file, Steps{fails, freeze, tell}); err == nil || told != 0 {
+			t.Errorf("%s: %v, told %d times that it is over", name, err, told)
 		}
 		if _, err := Read(file); err != nil {
 			t.Errorf("%s: the order is gone: %v", name, err)
 		}
-		if err := Run(t.Context(), file, copyOf, freeze); err != nil || letter(o.Home) != "then" {
+		if err := Run(t.Context(), file, Steps{copyOf, freeze, tell}); err != nil || letter(o.Home) != "then" || told != 1 {
 			t.Errorf("%s: at the next start: home %q, %v", name, letter(o.Home), err)
 		}
 	}
@@ -146,11 +155,44 @@ func TestOrdersAreChecked(t *testing.T) {
 		if err := os.WriteFile(file, []byte(bad), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if err := Run(t.Context(), file, nil, nil); err == nil {
+		if err := Run(t.Context(), file, Steps{}); err == nil {
 			t.Errorf("%q was carried out", bad)
 		}
 		if _, err := os.Stat(file); !errors.Is(err, fs.ErrNotExist) {
 			t.Errorf("%q stops every start", bad)
+		}
+	}
+}
+
+// Whoever reads the flow after the restart sees what became of it.
+func TestWrite(t *testing.T) {
+	book, err := journal.Open(t.TempDir(), 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer book.Close()
+	o := Order{Event: "E", Done: text.New("Döndü", "Back"), Failed: text.New("Dönülemedi", "Not back")}
+	ready := journal.Record{Event: api.Event{ID: "E", State: api.StateDone, Undo: api.UndoYes, Title: text.New("Hazır", "Ready")}, Back: &api.Request{Action: "undo_rollback"}}
+	for name, c := range map[string]struct {
+		order       Order
+		before      string
+		why         error
+		title, undo string
+	}{
+		"it went back":           {o, api.StateDone, nil, "Döndü", api.UndoYes},
+		"it did not":             {o, api.StateDone, errDisk, "Dönülemedi", api.UndoNo},
+		"it was taken back":      {o, api.StateUndone, nil, "Hazır", api.UndoYes},
+		"an order without words": {Order{Event: "E"}, api.StateDone, nil, "Hazır", api.UndoYes},
+		"an unknown event":       {Order{Event: "X", Done: o.Done, Failed: o.Failed}, api.StateDone, nil, "Hazır", api.UndoYes},
+	} {
+		rec := ready
+		rec.State = c.before
+		if err := errors.Join(book.Put(rec), Write(book, c.order, c.why)); err != nil {
+			t.Fatal(name, err)
+		}
+		got, _ := book.Get("E")
+		if got.Title.TR != c.title || got.Undo != c.undo || (got.Back != nil) != (c.undo == api.UndoYes) {
+			t.Errorf("%s: got %+v", name, got)
 		}
 	}
 }
