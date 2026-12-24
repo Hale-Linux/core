@@ -2,8 +2,10 @@
 package dbusx
 
 import (
+	"errors"
 	"maps"
 	"reflect"
+	"strings"
 	"sync"
 
 	"github.com/godbus/dbus/v5"
@@ -82,16 +84,23 @@ func Error(name, message string) *dbus.Error {
 	return dbus.NewError(name, []any{message})
 }
 
-// ExportIntrospection publishes the description of an object, written by hand
-// in the interface file that is also installed for others.
-func ExportIntrospection(conn *dbus.Conn, path dbus.ObjectPath, interfaceXML string) error {
-	const head = `<!DOCTYPE node PUBLIC "-//freedesktop//DTD D-BUS Object Introspection 1.0//EN" ` +
-		`"http://www.freedesktop.org/standards/dbus/1.0/introspect.dtd"><node>`
-	return conn.Export(introspect.Introspectable(head+interfaceXML+introspect.IntrospectDataString+
-		`<interface name="org.freedesktop.DBus.Properties">`+
-		`<method name="Get"><arg name="interface" direction="in" type="s"/><arg name="property" direction="in" type="s"/><arg name="value" direction="out" type="v"/></method>`+
-		`<method name="GetAll"><arg name="interface" direction="in" type="s"/><arg name="properties" direction="out" type="a{sv}"/></method>`+
-		`<method name="Set"><arg name="interface" direction="in" type="s"/><arg name="property" direction="in" type="s"/><arg name="value" direction="in" type="v"/></method>`+
-		`<signal name="PropertiesChanged"><arg name="interface" type="s"/><arg name="changed" type="a{sv}"/><arg name="invalidated" type="as"/></signal>`+
-		`</interface></node>`), path, "org.freedesktop.DBus.Introspectable")
+const propertiesXML = `<interface name="org.freedesktop.DBus.Properties">` +
+	`<method name="Get"><arg name="interface" direction="in" type="s"/><arg name="property" direction="in" type="s"/><arg name="value" direction="out" type="v"/></method>` +
+	`<method name="GetAll"><arg name="interface" direction="in" type="s"/><arg name="properties" direction="out" type="a{sv}"/></method>` +
+	`<method name="Set"><arg name="interface" direction="in" type="s"/><arg name="property" direction="in" type="s"/><arg name="value" direction="in" type="v"/></method>` +
+	`<signal name="PropertiesChanged"><arg name="interface" type="s"/><arg name="changed" type="a{sv}"/><arg name="invalidated" type="as"/></signal></interface>`
+
+// ExportIntrospection publishes the description of an object. document is the
+// interface file that is also installed for others; the interfaces every object
+// has are added to it.
+func ExportIntrospection(conn *dbus.Conn, path dbus.ObjectPath, document string) error {
+	body, end := strings.TrimSpace(document), "</node>"
+	if !strings.HasSuffix(body, end) {
+		return errors.New("the description is not a <node>")
+	}
+	standard := introspect.IntrospectDataString
+	if strings.Contains(document, "<property ") {
+		standard += propertiesXML
+	}
+	return conn.Export(introspect.Introspectable(strings.TrimSuffix(body, end)+standard+end), path, "org.freedesktop.DBus.Introspectable")
 }

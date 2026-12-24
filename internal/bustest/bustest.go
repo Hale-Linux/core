@@ -122,3 +122,19 @@ func Conforms(t *testing.T, description, iface string, object any) {
 	}
 	t.Errorf("%s is not described", iface)
 }
+
+// Describes checks that an object on the bus says what it can do, the way every
+// tool and toolkit can read it.
+func Describes(t *testing.T, object dbus.BusObject, iface string, properties bool) {
+	t.Helper()
+	node, err := introspect.Call(object)
+	if err != nil {
+		t.Fatal(err)
+	}
+	has := func(name string) bool {
+		return slices.ContainsFunc(node.Interfaces, func(i introspect.Interface) bool { return i.Name == name })
+	}
+	if !has(iface) || !has("org.freedesktop.DBus.Introspectable") || has("org.freedesktop.DBus.Properties") != properties {
+		t.Errorf("it describes %d interfaces: %+v", len(node.Interfaces), node.Interfaces)
+	}
+}

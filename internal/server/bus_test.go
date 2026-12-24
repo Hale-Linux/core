@@ -101,6 +101,7 @@ func TestSystemBus(t *testing.T) {
 		t.Fatal(err)
 	}
 	object := conn.Object(api.SystemName, api.SystemPath)
+	bustest.Describes(t, object, api.SystemName, false)
 	call := func(out any, method string, args ...any) string {
 		t.Helper()
 		c := object.Call(api.SystemName+"."+method, 0, args...)
