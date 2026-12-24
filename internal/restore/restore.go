@@ -74,24 +74,31 @@ func Run(ctx context.Context, file string, snapshot func(ctx context.Context, fr
 		return errors.Join(err, atomicfile.Remove(file)) // an order nobody can read must not stop every start
 	}
 	if !exists(o.From) {
-		err := fmt.Errorf("the restore point %s is gone", o.From)
-		if !exists(o.Home) && exists(o.Keep) { // never leave a person without a home
-			err = errors.Join(err, os.Rename(o.Keep, o.Home))
-		}
-		return errors.Join(err, atomicfile.Remove(file))
+		return giveUp(file, o, fmt.Errorf("the restore point %s is gone", o.From))
 	}
-	if !exists(o.Keep) {
+	if !exists(o.Keep) && exists(o.Home) {
 		if err := os.Rename(o.Home, o.Keep); err != nil {
-			return errors.Join(err, atomicfile.Remove(file))
+			return giveUp(file, o, err)
 		}
 	}
 	if !exists(o.Home) {
-		if err := snapshot(ctx, o.From, o.Home); err != nil {
-			// Better the present state than none at all.
-			return errors.Join(err, os.Rename(o.Keep, o.Home), atomicfile.Remove(file))
+		if err := snapshot(ctx, o.From, o.Home); err != nil && !exists(o.Home) {
+			return giveUp(file, o, err)
 		}
 	}
 	return errors.Join(freeze(ctx, o.Keep), atomicfile.Remove(file))
+}
+
+// giveUp puts the present state back in place: that is better than no home at
+// all. As long as there is none, the order stays and the next start tries again.
+func giveUp(file string, o Order, why error) error {
+	if !exists(o.Home) && exists(o.Keep) {
+		why = errors.Join(why, os.Rename(o.Keep, o.Home))
+	}
+	if !exists(o.Home) {
+		return why
+	}
+	return errors.Join(why, atomicfile.Remove(file))
 }
 
 func exists(name string) bool {
