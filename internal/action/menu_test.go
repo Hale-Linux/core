@@ -171,6 +171,44 @@ func TestChangingOnesMind(t *testing.T) {
 	d.says(`2 runs of 2 1, staged ""`)
 }
 
+// Somebody goes back and then asks for an update after all. The update starts next, and
+// nobody is told that the previous version does.
+func TestAnUpdateOnTopOfGoingBack(t *testing.T) {
+	start := func() (*disk, *api.Request) {
+		d := newDisk(t)
+		comes(d, "2")
+		d.restart("")
+		undo := d.done(1000, "bootc_rollback", nil).Back
+		d.server = "3"
+		d.done(1000, "bootc_upgrade", nil)
+		d.says(`2 runs of 1 2, staged "3"`)
+		return d, undo
+	}
+	drops := func(p *Plan) bool { return slices.Contains(p.Rows, dropsUpdate) }
+	d, _ := start()
+	if k := d.know(); k.GoesBack || k.Next == nil || k.Next.Version != "0.2.3" || k.Previous == nil || k.Previous.Version != "0.2.1" {
+		t.Errorf("got %+v", k)
+	}
+	if p := d.ask(1000, "bootc_rollback", nil); !p.Nothing.Empty() || !drops(p) {
+		t.Fatalf("going back once more: %q, %+v", p.Nothing.TR, p.Rows)
+	}
+	d.done(1000, "bootc_rollback", nil)
+	d.says(`2 runs of 1 2, staged ""`)
+	if k := d.know(); !k.GoesBack || k.Next != nil {
+		t.Errorf("after going back once more: %+v", k)
+	}
+	if d.ask(0, "bootc_upgrade", nil).Nothing.Empty() {
+		t.Error("the update that was dropped comes back on its own")
+	}
+
+	d, undo := start()
+	if p := d.ask(1000, "", undo); !drops(p) {
+		t.Errorf("nobody says that the update is dropped: %+v", p.Rows)
+	}
+	d.done(1000, "", undo)
+	d.says(`2 runs of 2 1, staged ""`)
+}
+
 // A version that somebody chose for the next start stays on the disk when an update
 // on top of it is dropped, and when the server hands out something else.
 func TestDroppingKeepsTheOtherVersion(t *testing.T) {

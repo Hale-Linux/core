@@ -237,6 +237,11 @@ func imageRollback(ctx context.Context, w *World, _ Call) (*Plan, error) {
 		if err := takeAlong(ctx, w, i.Previous); err != nil {
 			return Result{}, err
 		}
+		if i.first != nil { // it was chosen before the update: turning the order round alone would undo that
+			if err := dropWaiting(ctx, w, i); err != nil {
+				return Result{}, failure(err, "Bekleyen güncelleme iptal edilemedi.", "The waiting update could not be dropped.")
+			}
+		}
 		return swapImages(ctx, w, true, i.drops(w), text.New("Bilgisayarı yeniden başlatınca sürüm %s geçer.", "Version %s starts with the next restart.").WithT(i.name(i.Previous)),
 			back(toolPackages, "bootc_undo_rollback", map[string]string{"digest": i.Running.Digest}))
 	}
@@ -359,14 +364,18 @@ func imageUndoRollback(ctx context.Context, w *World, c Call) (*Plan, error) {
 	case target == nil || target.Digest != want:
 		return nil, problem("Bu sürüm artık bilgisayarda yok.", "This version is no longer on the computer.", i.json())
 	}
-	return &Plan{Undo: undoNo, Titles: useTitles.of(i.name(target)),
-		Rows: []api.Row{row(labelHappens, "Bilgisayarı yeniden başlatınca geçer.", "It starts with the next restart.")},
-		Do: func(ctx context.Context, _ Tell) (Result, error) {
-			if !stays {
-				if err := takeAlong(ctx, w, target); err != nil {
-					return Result{}, err
-				}
+	plan := &Plan{Undo: undoNo, Titles: useTitles.of(i.name(target)),
+		Rows: []api.Row{row(labelHappens, "Bilgisayarı yeniden başlatınca geçer.", "It starts with the next restart.")}}
+	if i.Next != nil && !i.Returns {
+		plan.Rows = append(plan.Rows, dropsUpdate)
+	}
+	plan.Do = func(ctx context.Context, _ Tell) (Result, error) {
+		if !stays {
+			if err := takeAlong(ctx, w, target); err != nil {
+				return Result{}, err
 			}
-			return swapImages(ctx, w, !stays, "", text.New("Bilgisayarı yeniden başlatınca sürüm %s açılır.", "Version %s starts with the next restart.").WithT(i.name(target)), nil)
-		}}, nil
+		}
+		return swapImages(ctx, w, !stays, "", text.New("Bilgisayarı yeniden başlatınca sürüm %s açılır.", "Version %s starts with the next restart.").WithT(i.name(target)), nil)
+	}
+	return plan, nil
 }

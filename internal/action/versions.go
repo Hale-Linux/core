@@ -63,7 +63,7 @@ type images struct {
 
 // fromMenu reports whether an older version runs although the newer one still stands
 // first. Nobody chose that for good: it was started from the boot menu.
-func (i *images) fromMenu() bool { return i.first != nil && !i.GoesBack }
+func (i *images) fromMenu() bool { return i.first != nil && i.first.after(i.Running) }
 
 // name is label for one of these versions. Those that carry the same name are told
 // apart by the time when they were made.
@@ -163,7 +163,8 @@ func readImages(ctx context.Context, w *World) (*images, error) {
 	}
 	if s.RollbackQueued && i.Previous != nil {
 		i.first = i.Previous
-		i.GoesBack = !i.first.after(i.Running)
+		// An update that somebody asked for after that starts instead of it.
+		i.GoesBack = !i.fromMenu() && i.Next == nil
 	}
 	if i.fromMenu() {
 		i.Previous = nil
