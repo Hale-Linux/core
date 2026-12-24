@@ -198,6 +198,9 @@ func serviceChange(verb string) func(context.Context, *World, Call) (*Plan, erro
 			for _, other := range units {
 				judge([]string{other}, verb)
 			}
+			// A socket or path of the same service is judged, but it is nothing else for a person.
+			name := words.Service(u.ID)
+			units = slices.DeleteFunc(slices.Clone(units), func(other string) bool { return words.Service(other) == name })
 			if len(units) > 0 {
 				plan.Rows = append(plan.Rows, api.Row{Label: labelAlso, Text: listed(verb, units)})
 			}

@@ -105,7 +105,7 @@ func TestDeletingRestorePoints(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		p, err := d.Plan(t.Context(), f.World, Call{UID: 1000, Admin: true, Args: a, Undoes: undoes})
+		p, err := planned(t, d, f.World, Call{UID: 1000, Admin: true, Args: a, Undoes: undoes})
 		if err != nil {
 			t.Fatal(err)
 		}

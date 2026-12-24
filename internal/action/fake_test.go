@@ -40,7 +40,10 @@ type fake struct {
 
 type fakeUnits struct{ f *fake }
 
-func (u fakeUnits) Unit(_ context.Context, name string) (Unit, error) {
+func (u fakeUnits) Unit(ctx context.Context, name string) (Unit, error) {
+	if err := ctx.Err(); err != nil {
+		return Unit{}, err
+	}
 	if unit := u.f.lookup(u.f.units, name); unit != nil {
 		return *unit, nil
 	}
@@ -58,7 +61,10 @@ func (f *fake) lookup(all map[string]*Unit, name string) *Unit {
 
 func (u fakeUnits) Similar(context.Context, string) []string { return []string{"bluetooth.service"} }
 
-func (u fakeUnits) Change(_ context.Context, verb, name string) error {
+func (u fakeUnits) Change(ctx context.Context, verb, name string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	return change(u.f.lookup(u.f.units, name), verb)
 }
 
@@ -87,6 +93,15 @@ func change(u *Unit, verb string) error {
 	return nil
 }
 
+// planned makes a plan the way the engine does: the time for planning ends with it,
+// so whatever is done later has to use the time it is given then.
+func planned(t *testing.T, d *Def, w *World, c Call) (*Plan, error) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	return d.Plan(ctx, w, c)
+}
+
 func (f *fake) Run(ctx context.Context, p Program) (string, error) {
 	f.mu.Lock()
 	f.ran = append(f.ran, p)
@@ -112,11 +127,17 @@ func (f *fake) Run(ctx context.Context, p Program) (string, error) {
 	return out, err
 }
 
-func (f *fake) Zone(context.Context) (Zone, error) {
+func (f *fake) Zone(ctx context.Context) (Zone, error) {
+	if err := ctx.Err(); err != nil {
+		return Zone{}, err
+	}
 	return Zone{Name: "public", Ports: slices.Clone(f.ports), Services: f.services}, nil
 }
 
-func (f *fake) Port(_ context.Context, zone, port, proto string, open bool) error {
+func (f *fake) Port(ctx context.Context, zone, port, proto string, open bool) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	p := port + "/" + proto
 	f.ports = slices.DeleteFunc(f.ports, func(s string) bool { return s == p })
 	if open {
@@ -125,11 +146,20 @@ func (f *fake) Port(_ context.Context, zone, port, proto string, open bool) erro
 	return nil
 }
 
-func (f *fake) Profile(context.Context) (string, []string, error) {
+func (f *fake) Profile(ctx context.Context) (string, []string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", nil, err
+	}
 	return f.power, []string{"power-saver", "balanced"}, nil
 }
 
-func (f *fake) SetProfile(_ context.Context, name string) error { f.power = name; return nil }
+func (f *fake) SetProfile(ctx context.Context, name string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	f.power = name
+	return nil
+}
 
 func (f *fake) Person(uid uint32) (Person, error) {
 	return Person{UID: uid, GID: uid, Name: "deniz", Home: "/var/home/deniz"}, nil
@@ -188,7 +218,7 @@ func newFake(t *testing.T) *fake {
 			"static":    {ID: "man-db.service", Load: "loaded", Active: "inactive", File: "static"},
 			"logind": {ID: "systemd-logind.service", Names: []string{"systemd-logind.service", "dbus-org.freedesktop.login1.service"}, Load: "loaded", Active: "active",
 				File: "static"},
-			"nm":       {ID: "NetworkManager.service", Load: "loaded", Active: "active", File: "enabled", Followers: []string{"openvpn.service"}},
+			"nm":       {ID: "NetworkManager.service", Load: "loaded", Active: "active", File: "enabled", Followers: []string{"NetworkManager.socket", "openvpn.service"}},
 			"base":     {ID: "base.service", Load: "loaded", Active: "active", File: "enabled", Followers: []string{"haled.service", "cups.service"}},
 			"template": {ID: "modprobe@evil.service", Load: "loaded", Active: "inactive", File: "static", Template: true},
 			"masked":   {ID: "masked.service", Load: "masked", Active: "inactive", File: "masked"},

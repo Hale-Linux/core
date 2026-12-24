@@ -20,7 +20,7 @@ func TestUpdatesOnTheirOwn(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		p, err := d.Plan(t.Context(), f.World, Call{UID: uid, Admin: true, Args: a})
+		p, err := planned(t, d, f.World, Call{UID: uid, Admin: true, Args: a})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -132,7 +132,7 @@ func TestNeverBackByAccident(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		p, err := d.Plan(t.Context(), f.World, Call{UID: uid, Admin: true, Args: a})
+		p, err := planned(t, d, f.World, Call{UID: uid, Admin: true, Args: a})
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -143,7 +143,7 @@ func themeApply(ctx context.Context, w *World, c Call) (*Plan, error) {
 	if mood, ok := moods[strings.ToLower(want)]; ok {
 		return moodApply(ctx, w, c, mood)
 	}
-	schemes := func() (names []string, now string, err error) {
+	schemes := func(ctx context.Context) (names []string, now string, err error) {
 		out, err := w.Programs.Run(ctx, Program{As: c.UID, Name: "look", Args: []string{"/usr/bin/plasma-apply-colorscheme", "--list-schemes"}})
 		if err != nil {
 			return nil, "", problem("Görünüm ayarlarına ulaşılamadı.", "The look settings cannot be reached.", err.Error())
@@ -160,7 +160,7 @@ func themeApply(ctx context.Context, w *World, c Call) (*Plan, error) {
 		}
 		return names, now, nil
 	}
-	names, now, err := schemes()
+	names, now, err := schemes(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -184,7 +184,7 @@ func themeApply(ctx context.Context, w *World, c Call) (*Plan, error) {
 		_, err := w.Programs.Run(ctx, Program{As: c.UID, Name: "look", Args: []string{"/usr/bin/plasma-apply-colorscheme", name}})
 		if err == nil {
 			var after string
-			if _, after, err = schemes(); err == nil && after != name {
+			if _, after, err = schemes(ctx); err == nil && after != name {
 				err = fmt.Errorf("the scheme is still %s", after)
 			}
 		}
@@ -203,11 +203,11 @@ func themeApply(ctx context.Context, w *World, c Call) (*Plan, error) {
 // moodApply leaves the change to the session, which also keeps it by the clock.
 func moodApply(ctx context.Context, w *World, c Call, mood string) (*Plan, error) {
 	target := []string{api.SessionName, api.SessionPath, api.SessionName}
-	get := func() (string, error) {
+	get := func(ctx context.Context) (string, error) {
 		out, err := sessionCall(ctx, w, c.UID, append(append([]string{"get-property"}, target...), "MoodChoice")...)
 		return strings.Trim(strings.TrimPrefix(out, "s "), `"`), err
 	}
-	now, err := get()
+	now, err := get(ctx)
 	if err != nil {
 		return nil, problem("Görünüm ayarlarına ulaşılamadı.", "The look settings cannot be reached.", err.Error())
 	}
@@ -222,7 +222,7 @@ func moodApply(ctx context.Context, w *World, c Call, mood string) (*Plan, error
 		_, err := sessionCall(ctx, w, c.UID, append(append([]string{"call"}, target...), "SetMood", "s", mood)...)
 		if err == nil {
 			var after string
-			if after, err = get(); err == nil && after != mood {
+			if after, err = get(ctx); err == nil && after != mood {
 				err = fmt.Errorf("the look is still %s", after)
 			}
 		}

@@ -25,7 +25,7 @@ func plan(t *testing.T, f *fake, req api.Request, inside bool) (*Def, *Plan, err
 	if err != nil {
 		return nil, nil, err
 	}
-	p, err := d.Plan(t.Context(), f.World, Call{UID: 1000, Admin: true, Args: a})
+	p, err := planned(t, d, f.World, Call{UID: 1000, Admin: true, Args: a})
 	return d, p, err
 }
 
