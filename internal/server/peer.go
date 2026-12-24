@@ -5,14 +5,12 @@ package server
 import (
 	"errors"
 	"net"
-	"os"
 	"path"
-	"strconv"
-	"strings"
 	"syscall"
 
 	"github.com/Hale-Linux/core/internal/api"
 	"github.com/Hale-Linux/core/internal/engine"
+	"github.com/Hale-Linux/core/internal/origin"
 	"github.com/Hale-Linux/core/internal/text"
 )
 
@@ -40,12 +38,11 @@ func peer(c net.Conn) (*syscall.Ucred, error) {
 // program is for the eyes of the person, who sees what is asked for as well.
 func callerOf(uid uint32, pid int32) engine.Caller {
 	by := engine.Caller{UID: uid, Actor: api.ActorUser}
-	exe, _ := os.Readlink("/proc/" + strconv.Itoa(int(pid)) + "/exe")
-	exe = strings.TrimSuffix(exe, " (deleted)")
+	exe := origin.Program(pid)
 	switch {
 	case uid == 0:
 		by.Actor, by.Who = api.ActorSystem, "Hale"
-	case strings.HasPrefix(exe, "/usr/lib/memo/"):
+	case origin.Memo(pid): // also when it uses the hale command in its shell
 		by.Actor, by.Who = api.ActorMemo, "Memo"
 	case exe == "/usr/bin/hale":
 		by.Who, by.Direct = "Terminal (hale)", true
