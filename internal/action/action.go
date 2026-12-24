@@ -114,6 +114,9 @@ type Result struct {
 type Problem struct {
 	Text   text.T
 	Output string // for the assistant: what the program said
+	// Again is set when nothing was done because something else came of it than what
+	// was shown. The same request is worth another question.
+	Again bool
 }
 
 func (p *Problem) Error() string {

@@ -67,6 +67,128 @@ func TestUpdatesOnTheirOwn(t *testing.T) {
 	}
 }
 
+// Only the version that was shown is installed. When the server hands out another
+// one, nothing is, and the request is worth another question.
+func TestOnlyWhatWasShownIsInstalled(t *testing.T) {
+	upgrade := api.Request{Tool: toolPackages, Action: "bootc_upgrade"}
+	f := newFake(t)
+	f.file("var/lib/hale/journal.jsonl", "")
+	f.image = "1//0/2"
+	_, p, err := plan(t, f, upgrade, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.surprise = "3"
+	var problem *Problem
+	if _, err := do(t, p); !errors.As(err, &problem) || !problem.Again || f.image != "1//0/3" {
+		t.Fatalf("got %+v, now %s", err, f.image)
+	}
+	sentence(t, problem.Text)
+	f.surprise = ""
+	_, p, err = plan(t, f, upgrade, false)
+	if err != nil || !strings.Contains(p.Rows[0].Text.TR, "45.3") {
+		t.Fatal(err, p.Rows)
+	}
+	if _, err := do(t, p); err != nil || f.image != "1/3/0/3" {
+		t.Fatal(err, f.image)
+	}
+	// Until it is known what came, nothing may start it: not even when haled is
+	// killed at that moment, or when the second step fails.
+	f = newFake(t)
+	f.file("var/lib/hale/journal.jsonl", "")
+	f.image = "1//0/2"
+	good := f.programs["bootc"]
+	f.programs["bootc"] = func(a []string) (string, error) {
+		if slices.Contains(a, "--from-downloaded") {
+			return "", &ExitError{Code: 1, Text: "error: the disk is full"}
+		}
+		return good(a)
+	}
+	if _, p, err = plan(t, f, upgrade, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := do(t, p); err == nil || f.image != "1/2-/0/2" {
+		t.Fatal(err, f.image)
+	}
+	i, err := readImages(t.Context(), f.World)
+	if err != nil || i.Next != nil || i.Loaded == nil || i.Newer == nil || i.news().TR != "Yeni bir sürüm var: 45.2." {
+		t.Fatalf("%+v %v", i, err)
+	}
+	f.programs["bootc"] = good
+	if _, p, err = plan(t, f, upgrade, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := do(t, p); err != nil || f.image != "1/2/0/2" {
+		t.Fatal(err, f.image)
+	}
+}
+
+// Nothing goes back on its own. A person may choose an older version, with the
+// password and knowing what it is.
+func TestNeverBackByAccident(t *testing.T) {
+	upgrade := func(f *fake, uid uint32) *Plan {
+		t.Helper()
+		d, a, err := Resolve(api.Request{Tool: toolPackages, Action: "bootc_upgrade"}, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p, err := d.Plan(t.Context(), f.World, Call{UID: uid, Admin: true, Args: a})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	for state, older := range map[string]bool{"2///3": false, "2///1": true, "2/4//3": true, "2/3//4": false, "3/2-//1": true} {
+		f := newFake(t)
+		f.image = state
+		alone, asked := upgrade(f, 0), upgrade(f, 1000)
+		if alone.Nothing.Empty() == older || !asked.Nothing.Empty() {
+			t.Errorf("%s: on its own %q, for a person %q", state, alone.Nothing.TR, asked.Nothing.TR)
+		}
+		said := slices.ContainsFunc(asked.Rows, func(r api.Row) bool { return strings.HasPrefix(r.Text.TR, "Bu daha eski bir sürüm.") })
+		if said != older || (asked.Tier == policy.Critical) != older {
+			t.Errorf("%s: older %t, tier %q, rows %+v", state, older, asked.Tier, asked.Rows)
+		}
+		if older {
+			sentence(t, alone.Nothing)
+		}
+	}
+	// Without a date nobody knows, and that is no better than older.
+	f := newFake(t)
+	f.image = "1///2"
+	good := f.programs["bootc"]
+	for _, odd := range []string{"", "yesterday", "2026-12-02"} {
+		f.programs["bootc"] = func(a []string) (string, error) {
+			out, err := good(a)
+			return strings.Replace(out, `"2026-12-02T10:00:00Z"`, `"`+odd+`"`, 1), err
+		}
+		if upgrade(f, 0).Nothing.Empty() || upgrade(f, 1000).Tier != policy.Critical {
+			t.Errorf("the date %q was taken for a newer one", odd)
+		}
+	}
+}
+
+// Two versions with the same name are told apart by when they were made.
+func TestVersionsWithOneName(t *testing.T) {
+	made := func(digest, at string) *image { return &image{Version: "0.1", Digest: "sha256:" + digest, Time: at} }
+	i := &images{Running: made("aaaa", "2026-12-24T01:56:00Z"), Previous: made("bbbb", "2026-12-24T01:01:30Z"), zone: time.FixedZone("TRT", 3*3600)}
+	if a, b := i.name(i.Running), i.name(i.Previous); a.TR != "0.1 (24 Aralık 04.56)" || b.TR != "0.1 (24 Aralık 04.01)" || b.EN != "0.1 (24 December at 04:01)" {
+		t.Error(a, b)
+	}
+	i.Previous.Time = "2026-12-24T01:56:40Z" // the same minute
+	if a, b := i.name(i.Running), i.name(i.Previous); a.TR != "0.1 (aaaa)" || b.TR != "0.1 (bbbb)" {
+		t.Error(a, b)
+	}
+	i.Previous.Time = ""
+	if a, b := i.name(i.Running), i.name(i.Previous); a.TR == b.TR || b.TR != "0.1 (bbbb)" {
+		t.Error(a, b)
+	}
+	i.Previous.Version = "0.2"
+	if a, b := i.name(i.Running), i.name(i.Previous); a.TR != "0.1" || b.TR != "0.2" {
+		t.Error(a, b)
+	}
+}
+
 // Before another version is chosen, it gets the people, passwords and settings of
 // now. When that fails, nothing is chosen.
 func TestGoingBackTakesPeopleAlong(t *testing.T) {
@@ -172,7 +294,7 @@ func TestDownloadIsFollowed(t *testing.T) {
 	}
 	good, news := f.programs["bootc"], []string{}
 	f.programs["bootc"] = func(a []string) (string, error) {
-		if a[0] != "upgrade" || slices.Contains(a, "--check") {
+		if !slices.Contains(a, "--download-only") {
 			return good(a)
 		}
 		ran := f.ran[len(f.ran)-1]

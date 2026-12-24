@@ -12,8 +12,8 @@ import (
 // followImage makes words and numbers out of what bootc writes while it gets a new
 // version ready. The lines are described in bootc-experimental-progress-fd(7); new
 // kinds of them may come at any time, so whatever is not known here is skipped.
-func followImage(now func() time.Time, tell Tell, version string) func(string) {
-	downloading := text.New("Sürüm %s indiriliyor.", "Downloading version %s.").With(version)
+func followImage(now func() time.Time, tell Tell, version text.T) func(string) {
+	downloading := text.New("Sürüm %s indiriliyor.", "Downloading version %s.").WithT(version)
 	m, stage := meter{}, ""
 	return func(line string) {
 		var said struct {

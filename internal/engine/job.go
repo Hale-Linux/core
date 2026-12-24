@@ -249,6 +249,11 @@ func (e *Engine) carryOut(ctx context.Context, j *job) {
 	if err != nil {
 		o := e.failed(doing, err)
 		o.silent = read
+		if p := (*action.Problem)(nil); errors.As(err, &p) && p.Again && j.by.UID != 0 {
+			e.pending.Add(1) // so that nobody thinks it is all over in between
+			defer e.pending.Done()
+			defer e.start(j.by, j.def, j.req, j.reason, true, origin{undoes: j.undoes, own: j.own, first: &j.asker})
+		}
 		e.settle(j, o)
 		return
 	}

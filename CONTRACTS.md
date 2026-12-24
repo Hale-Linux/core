@@ -134,6 +134,13 @@ version. Your files, apps, password and settings stay."
   the computer goes down, `hale-carry-now.path` right after the accounts or `/etc/hale/policy.json` change.
   `haled.socket` starts both, no preset is needed.
 
+A new version is installed only if it is the one that was shown. It is downloaded without being chosen, its digest
+is compared, and only then it starts with the next restart. If the server hands out another one, nothing is installed:
+the event fails with a sentence and the person is asked once more, about the new one. `bootc_status` and `bootc_check`
+print `running`, `next`, `previous`, `available` and `downloaded` (nothing starts that one yet), each with `image`,
+`version`, `time` and `digest`; `available` has `"older": true` when it was not made after `running` and `next`, or
+when nobody can tell. Such a version is never installed on its own, and for a person it is `critical`.
+
 ### 3.3 System bus
 
 `org.halelinux.System1`, object `/org/halelinux/System1`, interface of the same name.

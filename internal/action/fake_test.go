@@ -29,6 +29,7 @@ type fake struct {
 	services []string
 	boxes    []string
 	image    string   // state of the system image, see bootc
+	surprise string   // what the server hands out instead of what it showed
 	carried  []string // versions that got the people and settings of now
 	sink     string
 	mood     string
@@ -146,14 +147,16 @@ func bootcJSON(state string) string {
 		if v == "" {
 			return "null"
 		}
-		return fmt.Sprintf(`{"cachedUpdate":%%s,"image":{"architecture":"amd64","image":{"image":"ghcr.io/hale-linux/hale:45","transport":"registry"},"imageDigest":"sha256:%s","timestamp":"2026-12-0%sT10:00:00Z","version":"45.%s"},"incompatible":false,"ostree":{"checksum":"%s","deploySerial":0,"stateroot":"default"},"pinned":false}`,
-			strings.Repeat(v, 64), v, v, strings.Repeat(v, 8))
+		v, loaded := strings.CutSuffix(v, "-")
+		return fmt.Sprintf(`{"cachedUpdate":%%s,"downloadOnly":%t,"image":{"architecture":"amd64","image":{"image":"ghcr.io/hale-linux/hale:45","transport":"registry"},"imageDigest":"sha256:%s","timestamp":"2026-12-0%sT10:00:00Z","version":"45.%s"},"incompatible":false,"ostree":{"checksum":"%s","deploySerial":0,"stateroot":"default"},"pinned":false}`,
+			loaded, strings.Repeat(v, 64), v, v, strings.Repeat(v, 8))
 	}
-	// booted/staged/rollback/cached, with ! when the rollback is queued
+	// booted/staged/rollback/cached, with ! when the rollback is queued, and with -
+	// after a staged one that nothing starts yet
 	v := strings.Split(strings.TrimSuffix(state, "!"), "/")
 	cached := "null"
 	if v[3] != "" {
-		cached = strings.TrimSuffix(strings.TrimPrefix(fmt.Sprintf(entry(v[3]), "null"), `{"cachedUpdate":null,"image":`), `,"incompatible":false,"ostree":{"checksum":"`+strings.Repeat(v[3], 8)+`","deploySerial":0,"stateroot":"default"},"pinned":false}`)
+		cached = strings.TrimSuffix(strings.TrimPrefix(fmt.Sprintf(entry(v[3]), "null"), `{"cachedUpdate":null,"downloadOnly":false,"image":`), `,"incompatible":false,"ostree":{"checksum":"`+strings.Repeat(v[3], 8)+`","deploySerial":0,"stateroot":"default"},"pinned":false}`)
 	}
 	fill := func(s, with string) string {
 		if s == "null" {
@@ -263,8 +266,13 @@ func (f *fake) bootc(a []string) (string, error) {
 	case a[0] == "status":
 		return bootcJSON(f.image), nil
 	case a[0] == "upgrade" && slices.Contains(a, "--check"):
-	case a[0] == "upgrade":
-		f.image = replaceAt(f.image, 1, strings.Split(f.image, "/")[3])
+	case a[0] == "upgrade" && slices.Contains(a, "--from-downloaded"):
+		f.image = replaceAt(f.image, 1, strings.TrimSuffix(strings.Split(f.image, "/")[1], "-"))
+	case a[0] == "upgrade" && slices.Contains(a, "--download-only"):
+		if f.surprise != "" { // the server has something else by now
+			f.image = replaceAt(f.image, 3, f.surprise)
+		}
+		f.image = replaceAt(f.image, 1, strings.Split(f.image, "/")[3]+"-")
 	case a[0] == "rollback" && strings.HasSuffix(f.image, "!"):
 		f.image = strings.TrimSuffix(f.image, "!")
 	default:

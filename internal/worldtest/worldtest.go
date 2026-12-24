@@ -42,12 +42,15 @@ type Computer struct {
 	// Newer is the version of the system that the update server has; without it there
 	// is no server and no bootc. Looking there waits for Server when that is set, and
 	// a download says how far it is with Lines until that is closed.
-	Newer   string
-	Server  chan struct{}
-	Points  bool // restore points can be made
-	Lines   chan string
-	next    string // the version that starts next
-	changes []string
+	Newer  string
+	Server chan struct{}
+	Points bool // restore points can be made
+	Lines  chan string
+	next   string // the version that starts next
+	loaded string // the version that was only downloaded
+	// Surprise is what the server hands out instead of what it showed, once.
+	Surprise string
+	changes  []string
 }
 
 // New returns a computer with a few services.
@@ -147,7 +150,7 @@ func (c *Computer) wait(ctx context.Context, which func() chan struct{}) error {
 // bootc is as much of the program as an update needs.
 func (c *Computer) bootc(ctx context.Context, p action.Program) (string, error) {
 	c.Mu.Lock()
-	newer, next, lines := c.Newer, c.next, c.Lines
+	newer, next, loaded, lines := c.Newer, c.next, c.loaded, c.Lines
 	c.Mu.Unlock()
 	switch {
 	case newer == "":
@@ -157,16 +160,24 @@ func (c *Computer) bootc(ctx context.Context, p action.Program) (string, error) 
 			if version == "" {
 				return nil
 			}
-			return map[string]any{"image": map[string]any{"image": "ghcr.io/hale-linux/hale:45"}, "version": version, "imageDigest": "sha256:" + version}
+			return map[string]any{"image": map[string]any{"image": "ghcr.io/hale-linux/hale:45"}, "version": version, "imageDigest": "sha256:" + version,
+				"timestamp": "2026-12-0" + version[len(version)-1:] + "T10:00:00Z"}
 		}
 		status := map[string]any{"booted": map[string]any{"image": image("45.1"), "cachedUpdate": image(newer)}}
 		if next != "" {
 			status["staged"] = map[string]any{"image": image(next)}
 		}
+		if loaded != "" {
+			status["staged"] = map[string]any{"image": image(loaded), "downloadOnly": true}
+		}
 		out, err := json.Marshal(map[string]any{"status": status})
 		return string(out), err
 	case slices.Contains(p.Args, "--check"):
 		return "", c.wait(ctx, func() chan struct{} { return c.Server })
+	case slices.Contains(p.Args, "--from-downloaded"):
+		c.did("upgrade " + loaded)
+		c.With(func() { c.next, c.loaded = loaded, "" })
+		return "", nil
 	}
 	for lines != nil {
 		select {
@@ -180,8 +191,12 @@ func (c *Computer) bootc(ctx context.Context, p action.Program) (string, error) 
 			return "", ctx.Err()
 		}
 	}
-	c.did("upgrade " + newer)
-	c.With(func() { c.next = newer })
+	c.With(func() {
+		if c.Surprise != "" { // the server has something else by now
+			c.Newer, c.Surprise = c.Surprise, ""
+		}
+		c.loaded = c.Newer
+	})
 	return "", nil
 }
 
@@ -190,6 +205,10 @@ func (c *Computer) Run(ctx context.Context, p action.Program) (string, error) {
 	switch p.Args[0] {
 	case "/usr/bin/bootc":
 		return c.bootc(ctx, p)
+	case "/usr/bin/rpm-ostree":
+		c.did("drop " + strings.Join(p.Args[1:], " "))
+		c.With(func() { c.next, c.loaded = "", "" })
+		return "", nil
 	case "/usr/bin/btrfs":
 		folder := p.Args[len(p.Args)-1]
 		if p.Args[2] == "delete" {
