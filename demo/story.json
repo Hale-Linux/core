@@ -1,5 +1,7 @@
 {
   "mood": "night",
+  "model_kind": "key",
+  "model_name": "Google Gemini, gemini-3.8-flash",
   "on_ask": "wifi",
   "start": "wifi",
   "flow": [

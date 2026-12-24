@@ -11,6 +11,9 @@
     <property name="Since" type="x" access="read"/>
     <property name="Ready" type="b" access="read"/>
     <property name="Configured" type="b" access="read"/>
+    <!-- local, key or free, and a name people know. Both are empty while there is no model. -->
+    <property name="ModelKind" type="s" access="read"/>
+    <property name="ModelName" type="s" access="read"/>
     <property name="Pending" type="i" access="read"/>
     <property name="Mood" type="s" access="read"/>
     <property name="MoodChoice" type="s" access="read"/>

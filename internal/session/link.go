@@ -2,7 +2,6 @@ package session
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -28,8 +27,8 @@ type Place struct {
 	// one it is not.
 	Settings []string
 	Verdict  string // the file that remembers what Status said
-	// Status looks closely whether it is set up.
-	Status func(ctx context.Context) (configured bool, err error)
+	// Status looks closely how it is set up.
+	Status func(ctx context.Context) (Model, error)
 	// Wake starts it and returns when it answers.
 	Wake func(ctx context.Context) error
 	// Window opens its window with a chat, or as it was left when chat is empty. A
@@ -46,12 +45,12 @@ func Here(bus *dbus.Conn, runtime, home, state string) Place {
 		Setup:    setup,
 		Settings: []string{filepath.Join(home, ".memo", "config", "config.yaml"), filepath.Join(home, ".memo", "data", "providers.json")},
 		Verdict:  filepath.Join(state, "memo-status.json"),
-		Status: func(ctx context.Context) (bool, error) {
+		Status: func(ctx context.Context) (Model, error) {
 			out, err := exec.CommandContext(ctx, setup, "status").Output()
 			if err != nil {
-				return false, err
+				return Model{}, err
 			}
-			return isSetUp(out)
+			return readStatus(out, setup+".json")
 		},
 		Wake: func(ctx context.Context) error { return sd.Job(ctx, bus, "StartUnit", "memo.service") },
 		Window: func(ctx context.Context, chat, token string) error {
@@ -71,17 +70,6 @@ func Here(bus *dbus.Conn, runtime, home, state string) Place {
 			return nil
 		},
 	}
-}
-
-// isSetUp reads what `setup status` prints.
-func isSetUp(status []byte) (bool, error) {
-	var said struct {
-		Configured *bool `json:"configured"`
-	}
-	if err := json.Unmarshal(status, &said); err != nil || said.Configured == nil {
-		return false, fmt.Errorf("the status of the assistant is %.100q", status)
-	}
-	return *said.Configured, nil
 }
 
 func there(file string) bool {

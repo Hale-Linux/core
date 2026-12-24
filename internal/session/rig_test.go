@@ -33,7 +33,7 @@ type rig struct {
 	wake     error // what waking the assistant ends with
 	woken    int
 	windows  []string // chat and token of each time the window was opened
-	status   func() (bool, error)
+	status   func() (Model, error)
 	settings string
 	out      Listener // instead of desk
 	system   System   // instead of haled
@@ -49,7 +49,9 @@ func setUp(t *testing.T, before ...func(*rig)) *rig {
 	dir := t.TempDir()
 	r := &rig{t: t, home: dir, haled: &haled{}, desk: &desk{}, board: &board{messages: map[uint32]notify.Message{}, chosen: map[uint32]func(string, string){}},
 		memo: memotest.NewMemo(t, filepath.Join(dir, "run", "memo", "address")), settings: filepath.Join(dir, ".memo", "config", "config.yaml"),
-		status: func() (bool, error) { return true, nil }}
+		status: func() (Model, error) {
+			return Model{Configured: true, Kind: "key", Name: "Google Gemini, gemini-3.8-flash"}, nil
+		}}
 	r.write(r.settings, "x")
 	r.write(filepath.Join(dir, "setup"), "x")
 	r.write(filepath.Join(dir, "kdeglobals"), "[General]\nColorScheme=HaleGece\n[KDE]\nAutomaticLookAndFeel=true\n")
@@ -103,7 +105,7 @@ func setUp(t *testing.T, before ...func(*rig)) *rig {
 // pretend is the place of an assistant that is installed, set up, and asleep.
 func (r *rig) pretend() *Place {
 	return &Place{Address: filepath.Join(r.home, "run", "memo", "address"), Setup: filepath.Join(r.home, "setup"), Settings: []string{r.settings}, Verdict: filepath.Join(r.home, "state", "memo-status.json"),
-		Status: func(context.Context) (bool, error) { return r.status() },
+		Status: func(context.Context) (Model, error) { return r.status() },
 		Wake: func(context.Context) error {
 			r.woken++
 			time.Sleep(20 * time.Millisecond)

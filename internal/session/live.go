@@ -79,24 +79,24 @@ type Live struct {
 	asked chan struct{} // look what waits for approval
 	work  sync.WaitGroup
 
-	mu         sync.Mutex
-	over       bool // nothing new begins
-	configured bool
-	activity   memo.Activity
-	pending    []api.Pending // of this person at haled, newest first
-	req        *request      // the last one, running or not
-	mood       string
-	choice     string
-	looked     time.Time // when somebody last read what goes on
-	shown      View
-	notices    map[string]uint32 // messages about what waits, by its id
+	mu       sync.Mutex
+	over     bool // nothing new begins
+	model    Model
+	activity memo.Activity
+	pending  []api.Pending // of this person at haled, newest first
+	req      *request      // the last one, running or not
+	mood     string
+	choice   string
+	looked   time.Time // when somebody last read what goes on
+	shown    View
+	notices  map[string]uint32 // messages about what waits, by its id
 }
 
 // NewLive prepares everything. Nothing happens before Run.
 func NewLive(ctx context.Context, p Parts) *Live {
 	l := &Live{Parts: p, ctx: ctx, view: make(chan struct{}, 1), flow: make(chan struct{}, 1), asked: make(chan struct{}, 1), notices: map[string]uint32{}}
 	l.link = newLink(p.Place, p.Log, l.heard, func() { poke(l.view) })
-	l.configured, _ = p.Place.known()
+	l.model, _ = p.Place.known()
 	l.mood, l.choice = p.Looks.Mood()
 	return l
 }
@@ -165,7 +165,10 @@ func (l *Live) View() View {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := l.Now()
-	v := View{Ready: answers, Configured: l.configured && there(l.Place.Setup), Pending: int32(len(l.pending)), Mood: l.mood, MoodChoice: l.choice, Since: l.shown.Since}
+	v := View{Ready: answers, Pending: int32(len(l.pending)), Mood: l.mood, MoodChoice: l.choice, Since: l.shown.Since}
+	if there(l.Place.Setup) {
+		v.Model = l.model
+	}
 	v.State, v.Detail = l.state(now, answers)
 	if l.req.running() {
 		v.Step = int32(len(l.req.steps))
@@ -196,7 +199,7 @@ func (l *Live) state(now time.Time, answers bool) (state, detail string) {
 		return Failed, text.Clean(r.answer, 300)
 	case !installed && !answers:
 		return Off, words.NotInstalled.In(l.Lang)
-	case !l.configured:
+	case !l.model.Configured:
 		return Off, words.NotConfigured.In(l.Lang)
 	}
 	return Idle, words.StartTyping.In(l.Lang)
@@ -252,7 +255,7 @@ func (l *Live) Ask(ask string) (string, error) {
 		l.mu.Unlock()
 		return "", ErrBusy
 	}
-	if !l.configured || !there(l.Place.Setup) || l.over {
+	if !l.model.Configured || !there(l.Place.Setup) || l.over {
 		l.mu.Unlock()
 		return "", ErrNotReady
 	}

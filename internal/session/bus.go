@@ -47,7 +47,7 @@ type View struct {
 	Steps      int32
 	Since      int64
 	Ready      bool
-	Configured bool
+	Model      Model
 	Pending    int32
 	Mood       string
 	MoodChoice string
@@ -57,7 +57,8 @@ func (v View) properties(lang string) map[string]any {
 	return map[string]any{
 		"State": v.State, "Word": words.State(v.State).In(lang), "Detail": busText(v.Detail),
 		"Step": v.Step, "Steps": v.Steps, "Since": v.Since, "Ready": v.Ready,
-		"Configured": v.Configured, "Pending": v.Pending, "Mood": v.Mood, "MoodChoice": v.MoodChoice,
+		"Configured": v.Model.Configured, "ModelKind": v.Model.Kind, "ModelName": v.Model.Name,
+		"Pending": v.Pending, "Mood": v.Mood, "MoodChoice": v.MoodChoice,
 	}
 }
 

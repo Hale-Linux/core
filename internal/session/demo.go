@@ -21,7 +21,9 @@ type Script struct {
 	Mood       string            `json:"mood"`       // night, day; default night
 	Ready      *bool             `json:"ready"`      // default true
 	Configured *bool             `json:"configured"` // default true
-	State      string            `json:"state"`      // at the start; default idle
+	ModelKind  string            `json:"model_kind"` // local, key, free
+	ModelName  string            `json:"model_name"`
+	State      string            `json:"state"` // at the start; default idle
 	Detail     text.T            `json:"detail"`
 	Flow       []ScriptEvent     `json:"flow"`
 	Start      string            `json:"start"`  // scene to play at once
@@ -111,7 +113,8 @@ type Demo struct {
 func NewDemo(s *Script, lang string, speed float64, at string, out Listener) *Demo {
 	d := &Demo{script: s, lang: lang, speed: speed, at: at, out: out, now: time.Now}
 	d.view = View{State: orElse(s.State, Idle), Detail: s.Detail.In(lang), Ready: s.Ready == nil || *s.Ready,
-		Configured: s.Configured == nil || *s.Configured, Mood: orElse(s.Mood, "night"), MoodChoice: "auto", Since: d.now().UnixMilli()}
+		Model: Model{Configured: s.Configured == nil || *s.Configured, Kind: s.ModelKind, Name: s.ModelName},
+		Mood:  orElse(s.Mood, "night"), MoodChoice: "auto", Since: d.now().UnixMilli()}
 	if s.Detail.Empty() && d.view.State == Idle {
 		d.view.Detail = words.StartTyping.In(lang)
 	}

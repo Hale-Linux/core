@@ -166,8 +166,9 @@ It is the only thing the desktop talks to.
 
 Properties, with change signals: `State` s (`idle | working | waiting | failed | off`), `Word` s and
 `Detail` s (ready to show, in the session's language), `Step` i, `Steps` i (0: unknown), `Since` x (ms),
-`Ready` b (the assistant answers), `Configured` b (it has a model), `Pending` i, `Mood` s (`night | day`),
-`MoodChoice` s (`auto | night | day`, what the person chose).
+`Ready` b (the assistant answers), `Configured` b (it has a model), `ModelKind` s (`local | key | free`, empty
+without one), `ModelName` s (as a person knows it), `Pending` i, `Mood` s (`night | day`), `MoodChoice` s
+(`auto | night | day`, what the person chose).
 
 `Pending` counts what waits on the approval screen, not questions of the assistant. `failed` stays for five
 minutes or until the next request.

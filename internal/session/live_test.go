@@ -21,7 +21,7 @@ const logs = `{"action":"logs","unit":"NetworkManager.service"}`
 func TestRequest(t *testing.T) {
 	r := setUp(t)
 	r.ring(Idle, "yazmaya başla")
-	if v := r.View(); v.Ready || !v.Configured {
+	if v := r.View(); v.Ready || !v.Model.Configured {
 		t.Errorf("asleep: %+v", v)
 	}
 	step := make(chan struct{})
@@ -105,25 +105,25 @@ func TestWhatTheRingShows(t *testing.T) {
 	})
 	t.Run("set up halfway", func(t *testing.T) {
 		var asked atomic.Int32
-		r := setUp(t, func(r *rig) { r.status = func() (bool, error) { asked.Add(1); return false, nil } })
+		r := setUp(t, func(r *rig) { r.status = func() (Model, error) { asked.Add(1); return Model{}, nil } })
 		r.ring(Off, "Memo’nun ayarı yapılmadı")
 		// The next session knows it from the start, without asking again.
-		if configured, sure := r.Place.known(); configured || !sure {
-			t.Errorf("remembered: %v, %v", configured, sure)
+		if model, sure := r.Place.known(); model.Configured || !sure {
+			t.Errorf("remembered: %v, %v", model, sure)
 		}
 		r.write(r.settings, "xx")
 		r.soon("it is asked about the new settings", func() bool { return asked.Load() == 2 })
 		r.write(r.Place.Verdict, "nonsense")
-		if configured, sure := r.Place.known(); !configured || sure {
-			t.Errorf("from nonsense: %v, %v", configured, sure)
+		if model, sure := r.Place.known(); !model.Configured || sure {
+			t.Errorf("from nonsense: %v, %v", model, sure)
 		}
 	})
 	t.Run("the closer look fails", func(t *testing.T) {
 		tried := make(chan struct{}, 1)
-		r := setUp(t, func(r *rig) { r.status = func() (bool, error) { poke(tried); return false, errors.New("boom") } })
+		r := setUp(t, func(r *rig) { r.status = func() (Model, error) { poke(tried); return Model{}, errors.New("boom") } })
 		<-tried
 		time.Sleep(30 * time.Millisecond)
-		if v := r.View(); v.State != Idle || !v.Configured {
+		if v := r.View(); v.State != Idle || !v.Model.Configured {
 			t.Errorf("got %+v", v)
 		}
 	})

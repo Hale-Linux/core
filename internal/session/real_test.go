@@ -72,12 +72,12 @@ func setUpReal(t *testing.T, think func(memotest.Question) memotest.Reply) *real
 	r.rig = setUp(t, func(rig *rig) {
 		rig.system = system.New(bus.Connect())
 		rig.place = &Place{Address: r.memo.Address(), Setup: r.memo.Setup(), Settings: []string{filepath.Join(r.memo.Home, ".memo", "config", "config.yaml"), filepath.Join(r.memo.Home, ".memo", "data", "providers.json")}, Verdict: filepath.Join(rig.home, "memo-status.json"),
-			Status: func(context.Context) (bool, error) {
+			Status: func(context.Context) (Model, error) {
 				out, err := r.memo.Run("", r.memo.Setup(), "status")
 				if err != nil {
-					return false, err
+					return Model{}, err
 				}
-				return isSetUp(out)
+				return readStatus(out, r.memo.Setup()+".json")
 			},
 			Wake: func(context.Context) error { return r.memo.Start() }}
 	})
@@ -91,7 +91,7 @@ func (r *realRig) ready() {
 		r.t.Fatal(err)
 	}
 	r.memo.Connect()
-	r.soon("Memo is ready", func() bool { v := r.desk.view(); return v.Ready && v.Configured && v.State == Idle })
+	r.soon("Memo is ready", func() bool { v := r.desk.view(); return v.Ready && v.Model.Configured && v.State == Idle })
 }
 
 const headphones = "Bluetooth kulaklığım bağlanmıyor, yeniden başlatır mısın?"
