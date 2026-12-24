@@ -54,7 +54,7 @@ func (e *Engine) enough(j *job) text.T {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.tidy()
-	if _, ok := e.refused[j.key]; ok && !j.by.Direct {
+	if _, ok := e.refused[j.key]; ok {
 		return saidNoBefore
 	}
 	if len(e.noes[j.by.UID]) >= tiredAfter {

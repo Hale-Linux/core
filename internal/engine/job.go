@@ -99,7 +99,7 @@ var (
 	notRepeatable = text.New("Yalnızca olmayan işler yeniden denenir.", "Only something that did not work can be tried again.")
 	onlyAdmins    = text.New("Bunu yalnızca bilgisayarın yöneticisi yapabilir.", "Only an administrator of this computer can do this.")
 	modeLocked    = text.New("Memo kilitli, sisteme dokunamaz.", "Memo is locked and cannot touch the system.")
-	saidNoBefore  = text.New("Az önce izin vermedin, yeniden sorulmadı.", "You said no a moment ago, so it was not asked again.")
+	saidNoBefore  = text.New("Az önce izin vermedin. Bir dakika sonra yeniden sorulabilir.", "You said no a moment ago. It can be asked again in a minute.")
 	tired         = text.New("Üst üste çok fazla izin istendi, bir süre yeni istek sorulmayacak.", "Too many approvals were asked for in a row. No more will be asked for a while.")
 )
 

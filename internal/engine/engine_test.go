@@ -113,7 +113,20 @@ func TestRefusal(t *testing.T) {
 	if n := len(b.Events(memo, 10, 0)); n != 1 {
 		t.Errorf("%d events, the repetition is not worth one", n)
 	}
-	// The person may change their mind.
+	// Programs can use the terminal and the desktop as well, so for these it is no
+	// different, and the approval screen does not come up either.
+	before := b.shown()
+	if a := b.retry(person, p.ID); a.Status != api.StatusDenied || a.Text.TR != "Az önce izin vermedin. Bir dakika sonra yeniden sorulabilir." {
+		t.Errorf("tried again at once: %+v", a)
+	}
+	if a := b.send(person, restart); a.Status != api.StatusDenied || b.shown() != before {
+		t.Errorf("asked again from the terminal: %+v", a)
+	}
+	if a := b.send(person, service("restart", "a")); a.Status != api.StatusPending {
+		t.Errorf("something else may be asked: %+v", a)
+	}
+	// Later the person may change their mind.
+	b.Times.Cool = time.Nanosecond
 	if a := b.retry(person, p.ID); a.Status != api.StatusPending {
 		t.Errorf("got %+v", a)
 	}
