@@ -222,15 +222,20 @@ func replaceAt(state string, i int, v string) string {
 }
 
 func (f *fake) systemctl(a []string) (string, error) {
-	u := f.lookup(f.own, a[len(a)-1])
 	if a[1] != "show" {
-		return "", change(u, a[2])
+		return "", change(f.lookup(f.own, a[len(a)-1]), a[2])
 	}
-	if u == nil {
-		return "Id=" + a[len(a)-1] + "\nLoadState=not-found\n", nil
+	var all []string
+	for _, name := range a[slices.Index(a, "--")+1:] {
+		u := f.lookup(f.own, name)
+		if u == nil {
+			all = append(all, "Id="+name+"\nLoadState=not-found\n")
+			continue
+		}
+		all = append(all, fmt.Sprintf("Id=%s\nNames=%s\nDescription=%s\nLoadState=%s\nActiveState=%s\nSubState=%s\nResult=success\nUnitFileState=%s\nActiveEnterTimestamp=@1766534400\nMemoryCurrent=[not set]\nRequiredBy=plasma-core.target\nBoundBy=%s\nConflicts=shutdown.target %s\n",
+			u.ID, u.ID, u.Description, u.Load, u.Active, u.Sub, u.File, strings.Join(u.Followers, " "), strings.Join(u.Rivals, " ")))
 	}
-	return fmt.Sprintf("Id=%s\nNames=%s\nDescription=%s\nLoadState=%s\nActiveState=%s\nSubState=%s\nResult=success\nUnitFileState=%s\nActiveEnterTimestamp=@1766534400\nMemoryCurrent=[not set]\nRequiredBy=plasma-core.target\n",
-		u.ID, u.ID, u.Description, u.Load, u.Active, u.Sub, u.File), nil
+	return strings.Join(all, "\n"), nil
 }
 
 func (f *fake) flatpak(a []string) (string, error) {

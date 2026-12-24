@@ -354,6 +354,55 @@ func TestOwnServices(t *testing.T) {
 	}
 }
 
+// Whoever restarts something that is off starts it, and pushes out what excludes it.
+func TestRestartOfWhatIsOff(t *testing.T) {
+	off := func(id string, rivals ...string) *Unit {
+		return &Unit{ID: id, Load: "loaded", Active: "inactive", File: "disabled", Rivals: rivals}
+	}
+	for _, c := range []struct {
+		unit    *Unit
+		own     bool
+		title   string
+		row     string
+		refused bool
+		tier    policy.Tier
+	}{
+		{off("cups.service"), false, "Yazdırma başlatılacak", "Hizmet çalışmaya başlar. Bilgisayar yeniden açılınca kapalı kalır.", false, policy.System},
+		{off("vpn.service", "openvpn.service"), false, "vpn başlatılacak", "openvpn de durur.", false, policy.System},
+		{off("evil.service", "haled.service"), false, "evil başlatılacak", "Hale sistem hizmeti de durur.", true, policy.System},
+		{off("evil.service", "firewalld.service"), false, "evil başlatılacak", "Güvenlik duvarı de durur.", false, policy.Critical},
+		{off("haled.service"), false, "", "", true, policy.System},
+		{&Unit{ID: "modprobe@evil.service", Load: "loaded", Active: "failed", Template: true}, false, "", "", false, policy.Critical},
+		// One that runs can have a rival that does, too.
+		{&Unit{ID: "a.service", Load: "loaded", Active: "active", Followers: []string{"b.service"}, Rivals: []string{"firewalld.service"}}, false,
+			"a yeniden başlatılacak", "b de yeniden başlar.", false, policy.Critical},
+		{off("mine.service", "dbus-broker.service", "gone.service"), true, "mine başlatılacak", "Sistem haberleşmesi de durur.", true, policy.Session},
+	} {
+		f := newFake(t)
+		if c.own {
+			f.own = map[string]*Unit{"mine": c.unit, "bus": {ID: "dbus-broker.service", Load: "loaded", Active: "active"}, "gone": off("gone.service")}
+		} else {
+			f.units = map[string]*Unit{"it": c.unit}
+		}
+		d, p, err := plan(t, f, api.Request{Tool: toolServices, Action: "restart", Args: args{"unit": c.unit.ID}}, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if p.Refuse.Empty() == c.refused || d.TierOf(f.Policy, p) != c.tier || c.title != "" && p.Titles.Will.TR != c.title {
+			t.Errorf("%s: %q, refused %q, %v", c.unit.ID, p.Titles.Will.TR, p.Refuse.TR, d.TierOf(f.Policy, p))
+		}
+		if c.row != "" && !slices.ContainsFunc(p.Rows, func(r api.Row) bool { return r.Text.TR == c.row }) {
+			t.Errorf("%s does not say %q: %+v", c.unit.ID, c.row, p.Rows)
+		}
+		if p.Do == nil || c.unit.Active == "active" {
+			continue
+		}
+		if res, err := do(t, p); err != nil || res.Back == nil || res.Back.Action != "stop" || !c.unit.Running() {
+			t.Errorf("%s: %+v, %v", c.unit.ID, res, err)
+		}
+	}
+}
+
 func TestProtectedServices(t *testing.T) {
 	cases := []struct {
 		unit, action string

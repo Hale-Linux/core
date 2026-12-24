@@ -157,6 +157,11 @@ func serviceChange(verb string) func(context.Context, *World, Call) (*Plan, erro
 		if err != nil {
 			return nil, err
 		}
+		verb, rules := verb, []string{verb}
+		if verb == "restart" && !u.Running() {
+			// That starts it, so it is shown and done as what it is.
+			verb, rules = "start", []string{"restart", "start"}
+		}
 		plan := &Plan{Titles: serviceTitles[verb].of(words.Service(u.ID)), Undo: undoYes, Own: own}
 		if verb == "restart" {
 			plan.Undo = undoNil
@@ -177,26 +182,28 @@ func serviceChange(verb string) func(context.Context, *World, Call) (*Plan, erro
 		plan.Rows = []api.Row{change, {Label: labelHappens, Text: words.Effect(u.ID, verb)}}
 
 		// Everything that goes down together counts, not only what was named.
-		names := append([]string{u.ID}, u.Names...)
-		var also []string
-		if verb == "stop" || verb == "restart" {
-			also = u.Followers
-		}
-		if verb == "start" {
-			also = u.Rivals
-		}
-		guard := w.Policy.Protect(names, verb)
-		for _, other := range also {
-			g := w.Policy.Protect([]string{other}, "stop")
-			if verb == "restart" {
-				g = w.Policy.Protect([]string{other}, "restart")
-			}
-			if (g.Refused && !guard.Refused) || (g.Critical && !guard.Critical) {
+		var guard policy.Protection
+		judge := func(names []string, verb string) {
+			if g := w.Policy.Protect(names, verb); (g.Refused && !guard.Refused) || (g.Critical && !guard.Critical) {
 				guard = g
 			}
 		}
-		if len(also) > 0 {
-			plan.Rows = append(plan.Rows, api.Row{Label: labelAlso, Text: listed(verb, also)})
+		for _, rule := range rules {
+			judge(append([]string{u.ID}, u.Names...), rule)
+		}
+		also := func(units []string, verb string) {
+			for _, other := range units {
+				judge([]string{other}, verb)
+			}
+			if len(units) > 0 {
+				plan.Rows = append(plan.Rows, api.Row{Label: labelAlso, Text: listed(verb, units)})
+			}
+		}
+		if verb == "stop" || verb == "restart" {
+			also(u.Followers, verb)
+		}
+		if verb == "start" || verb == "restart" {
+			also(u.Rivals, "stop") // what excludes it has to go
 		}
 		if guard.Refused {
 			plan.Refuse = guard.Why
@@ -357,13 +364,29 @@ func pause(ctx context.Context, d time.Duration) bool {
 
 // ownUnit asks the person's own service manager.
 func ownUnit(ctx context.Context, w *World, uid uint32, name string) (Unit, error) {
-	out, err := w.Programs.Run(ctx, Program{As: uid, Look: true, Args: []string{"/usr/bin/systemctl", "--user", "show",
-		"--property=Id,Names,Description,LoadState,ActiveState,SubState,Result,UnitFileState,ActiveEnterTimestamp,MemoryCurrent,NRestarts,RequiredBy,BoundBy,ConsistsOf",
-		"--timestamp=unix", "--", name}})
+	show := func(properties string, names ...string) (string, error) {
+		return w.Programs.Run(ctx, Program{As: uid, Look: true, Args: append([]string{"/usr/bin/systemctl", "--user", "show",
+			"--property=" + properties, "--timestamp=unix", "--"}, names...)})
+	}
+	out, err := show("Id,Names,Description,LoadState,ActiveState,SubState,Result,UnitFileState,ActiveEnterTimestamp,MemoryCurrent,NRestarts,RequiredBy,BoundBy,ConsistsOf,Conflicts,ConflictedBy", name)
 	if err != nil {
 		return Unit{}, err
 	}
-	return parseUnit(out), nil
+	u := parseUnit(out)
+	if others := slices.Concat(u.Followers, u.Rivals); len(others) > 0 {
+		if out, err = show("Id,ActiveState", others...); err != nil {
+			return Unit{}, err
+		}
+		var running []string
+		for one := range strings.SplitSeq(out, "\n\n") {
+			if other := parseUnit(one); other.Running() {
+				running = append(running, other.ID)
+			}
+		}
+		off := func(name string) bool { return !slices.Contains(running, name) }
+		u.Followers, u.Rivals = slices.DeleteFunc(u.Followers, off), slices.DeleteFunc(u.Rivals, off)
+	}
+	return u, nil
 }
 
 // parseUnit reads what systemctl show prints.
@@ -376,14 +399,19 @@ func parseUnit(out string) Unit {
 	}
 	u := Unit{ID: v["Id"], Names: strings.Fields(v["Names"]), Description: v["Description"], Load: v["LoadState"], Active: v["ActiveState"],
 		Sub: v["SubState"], Result: v["Result"], File: v["UnitFileState"], Template: strings.Contains(v["Id"], "@")}
-	for _, key := range []string{"RequiredBy", "BoundBy", "ConsistsOf"} {
-		for _, name := range strings.Fields(v[key]) {
-			// Targets are only milestones: nothing visible happens to them.
-			if !strings.HasSuffix(name, ".target") && !slices.Contains(u.Followers, name) {
-				u.Followers = append(u.Followers, name)
+	names := func(keys ...string) []string {
+		var all []string
+		for _, key := range keys {
+			for _, name := range strings.Fields(v[key]) {
+				// Targets are only milestones: nothing visible happens to them.
+				if !strings.HasSuffix(name, ".target") && !slices.Contains(all, name) {
+					all = append(all, name)
+				}
 			}
 		}
+		return all
 	}
+	u.Followers, u.Rivals = names("RequiredBy", "BoundBy", "ConsistsOf"), names("Conflicts", "ConflictedBy")
 	if sec, err := strconv.ParseInt(strings.TrimPrefix(v["ActiveEnterTimestamp"], "@"), 10, 64); err == nil && sec > 0 {
 		u.Since = time.Unix(sec, 0)
 	}
