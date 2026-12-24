@@ -85,6 +85,8 @@ func (m methods) problem(err error) *dbus.Error {
 		return dbusx.Error(errorPrefix+"Unknown", err.Error())
 	case errors.Is(err, engine.ErrAway):
 		return dbusx.Error(errorPrefix+"NotAllowed", engine.ErrAway.Error())
+	case errors.Is(err, errAround):
+		return dbusx.Error(errorPrefix+"NotAllowed", errAround.Error())
 	case errors.Is(err, action.ErrBadRequest):
 		return dbusx.Error(errorPrefix+"Invalid", err.Error())
 	}
@@ -108,6 +110,9 @@ func (m methods) with(sender dbus.Sender, act bool, do func(context.Context, eng
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	by, err := m.bus.caller(ctx, sender)
+	if err == nil && act && by.Around {
+		err = errAround
+	}
 	if err == nil && act {
 		err = m.bus.server.Engine.Present(ctx, by.UID)
 	}

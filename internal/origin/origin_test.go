@@ -59,7 +59,7 @@ func (c *computer) runs(exe, group string) int32 {
 func TestAsker(t *testing.T) {
 	c := newComputer(t)
 	for _, f := range []string{"/usr/lib/memo/memo-backend", "/usr/lib/memo/memo_flutter", "/usr/bin/hale", "/usr/libexec/hale/hale-session", "/usr/libexec/hale/hale-firstboot",
-		"/usr/bin/hale-center", "/usr/bin/curl", "/usr/bin/python3.15", "/usr/bin/systemsettings", "/home/deniz/Memo", "/home/deniz/usr/lib/memo/memo", "/usr/libexec/halex/evil", "/usr/bin/kcalc"} {
+		"/usr/bin/hale-center", "/usr/bin/curl", "/usr/bin/python3.15", "/usr/bin/systemsettings", "/home/deniz/Memo", "/home/deniz/usr/lib/memo/memo", "/usr/libexec/halex/evil", "/usr/bin/kcalc", "/home/deniz/.local/bin/claude"} {
 		c.file(f, f)
 	}
 	if err := os.Symlink("python3.15", c.Root+"/usr/bin/python3"); err != nil {
@@ -99,10 +99,15 @@ func TestAsker(t *testing.T) {
 		{"/usr/lib/memo/memo-backend", service + "x", Asker{Name: text.Same("memo-backend"), Path: "/usr/lib/memo/memo-backend", Memo: true}},
 		{"/usr/lib/memo/memo-backend", person + "app.slice" + service, Asker{Name: text.Same("memo-backend"), Path: "/usr/lib/memo/memo-backend", Memo: true}},
 		{"/usr/lib/memo/memo-backend", person + "app.slice/memo.slice/memo.service", Asker{Name: text.Same("memo-backend"), Path: "/usr/lib/memo/memo-backend", Memo: true}},
-		{"/home/deniz/Memo", service, Asker{Name: text.Same("Memo"), Path: "/home/deniz/Memo", Memo: true}},
+		{"/home/deniz/Memo", service, Asker{Name: text.Same("Memo"), Path: "/home/deniz/Memo", Memo: true, Around: true}},
 		// What Memo runs is not Hale, whichever program it takes for that.
-		{"/usr/bin/hale", service, Asker{Name: text.Same("hale"), Path: "/usr/bin/hale", Memo: true}},
+		{"/usr/bin/hale", service, Asker{Name: text.Same("hale"), Path: "/usr/bin/hale", Memo: true, Around: true}},
 		{"/usr/bin/hale-center", service, Asker{Name: text.Same("hale-center"), Path: "/usr/bin/hale-center", Memo: true}},
+
+		// Other assistants that it runs, and their commands.
+		{"/home/deniz/.local/bin/claude", service, Asker{Name: text.Same("claude"), Path: "/home/deniz/.local/bin/claude", Memo: true, Around: true}},
+		{"/usr/bin/curl", service + "/tool-7.scope", Asker{Name: text.Same("curl"), Path: "/usr/bin/curl", Memo: true, Around: true}},
+		{"/usr/bin/python3.15", service, Asker{Name: text.Same("python3.15"), Path: "/usr/bin/python3.15", Memo: true, Around: true}},
 
 		// Names that anybody can give.
 		{"/home/deniz/Memo", desktop, Asker{Name: text.Same("Memo"), Path: "/home/deniz/Memo"}},
@@ -132,7 +137,7 @@ func TestPathOfAnotherFileSystem(t *testing.T) {
 		link := filepath.Join(c.Proc, strconv.Itoa(int(pid)), "exe")
 		c.stand(link, "/home/deniz/evil")
 		a := c.Asker(1000, pid)
-		if want := "/proc/" + strconv.Itoa(int(pid)) + "/root" + exe; a.Known || a.Direct || a.Path != want || !a.Memo {
+		if want := "/proc/" + strconv.Itoa(int(pid)) + "/root" + exe; a.Known || a.Direct || a.Path != want || !a.Memo || !a.Around {
 			t.Errorf("%s: %+v, want the path %s", exe, a, want)
 		}
 	}

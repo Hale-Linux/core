@@ -35,6 +35,10 @@ type Asker struct {
 	// Memo is set for the assistant and for everything that it has started, such as a
 	// command in its shell.
 	Memo bool
+	// Around is set for a command that runs below the assistant without being part of
+	// it: of its shell, or of another assistant that it runs. Those have the tools of
+	// Memo to ask with. An app that the assistant has opened is none.
+	Around bool
 	// Direct is set when the person asks with their own hands.
 	Direct bool
 }
@@ -54,7 +58,8 @@ func (e *Eyes) Asker(uid uint32, pid int32) Asker {
 	dir := path.Join(e.Proc, strconv.Itoa(int(pid)))
 	link, err := os.Readlink(dir + "/exe")
 	if err != nil {
-		return Asker{Name: text.Same("?"), Memo: e.Memo(pid)}
+		below := e.Memo(pid)
+		return Asker{Name: text.Same("?"), Memo: below, Around: below}
 	}
 	exe := strings.TrimPrefix(link, e.Root)
 	a := Asker{Name: text.Same(text.Clean(path.Base(strings.TrimSuffix(exe, gone)), 40)), Memo: e.Memo(pid)}
@@ -75,6 +80,10 @@ func (e *Eyes) Asker(uid uint32, pid int32) Asker {
 	}
 	if a.Known {
 		return a
+	}
+	if a.Memo && !(real && strings.HasPrefix(exe, ofMemo)) {
+		app := real && exe != command && strings.HasPrefix(exe, "/usr/") && !e.apps.name(e.Root, exe).Empty()
+		a.Around = !app
 	}
 	if !real && !strings.HasSuffix(exe, gone) {
 		exe = path.Join("/proc", strconv.Itoa(int(pid)), "root", exe)

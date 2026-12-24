@@ -207,6 +207,10 @@ Who asks:
 * Everything else has `known` false: `who` is the file name of the program and `path` its whole path. The screen
   shows both and calls it an unknown program, also when it is named like Memo or Hale. A program that lives
   in a file system of its own (a container) has a path that begins with `/proc/PID/root/`.
+* A command that runs below `memo.service` without being Memo, of its shell or of another assistant that Memo runs, is refused:
+  403 on the socket, `NotAllowed` on the bus for everything that acts. It has the tools of Memo to ask with. An app with a desktop
+  entry that Memo has opened still asks in its own name. This is no wall between programs of one person, so nothing is approved
+  because of who asks.
 * `account` is the login name of the person, sent only while more than one person is logged in.
 * `quote` is the reason that the program gave, and the screens call it that: "Memo'nun verdiği gerekçe" / "The
   reason Memo gave", for others "Programın verdiği gerekçe" / "The reason the program gave". It is never shown

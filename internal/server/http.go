@@ -78,6 +78,10 @@ func (s *Server) decide(w http.ResponseWriter, r *http.Request, req any, do func
 		refuse(w, http.StatusForbidden, "it is not known who asks")
 		return
 	}
+	if by.Around {
+		refuse(w, http.StatusForbidden, errAround.Error())
+		return
+	}
 	if err := s.Engine.Present(r.Context(), by.UID); err != nil {
 		refuse(w, http.StatusForbidden, engine.ErrAway.Error())
 		return

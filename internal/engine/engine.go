@@ -31,6 +31,8 @@ type Caller struct {
 	// Direct is set when the person asked for it with their own hands, on the
 	// desktop or in a terminal, and expects to be asked back.
 	Direct bool
+	// Around is set for a command below the assistant that asks past its tools.
+	Around bool
 }
 
 // Seats knows who sits at the computer.

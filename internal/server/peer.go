@@ -33,15 +33,20 @@ func peer(c net.Conn) (*syscall.Ucred, error) {
 	return cred, credErr
 }
 
-// callerOf names a caller. Only the uid decides about anything. The name of the
+// errAround is for a command that the assistant, or another one that it runs, has
+// started. What those want goes through the tools of Memo, where the person sees it.
+var errAround = errors.New("a command of the assistant cannot ask the system itself; use the tools of Memo")
+
+// callerOf names a caller. Only the uid gives a right to anything, and a command of
+// the assistant gets none. The name of the
 // program is for the eyes of the person, who sees what is asked for as well.
 func callerOf(uid uint32, pid int32) engine.Caller {
 	if uid == 0 {
 		return engine.Caller{Actor: api.ActorSystem, Asker: api.Asker{Who: "Hale", Known: true}}
 	}
 	a := origin.Here.Asker(uid, pid)
-	by := engine.Caller{UID: uid, Actor: api.ActorUser, Direct: a.Direct, Asker: api.Asker{Who: a.Name.In(text.EnvLang()), Known: a.Known, Path: a.Path}}
-	if a.Memo { // also when it uses the hale command in its shell
+	by := engine.Caller{UID: uid, Actor: api.ActorUser, Direct: a.Direct, Around: a.Around, Asker: api.Asker{Who: a.Name.In(text.EnvLang()), Known: a.Known, Path: a.Path}}
+	if a.Memo { // and every app that it has opened
 		by.Actor = api.ActorMemo
 	}
 	return by
