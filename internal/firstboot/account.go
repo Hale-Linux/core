@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 )
 
 // Account is the person's account.
@@ -107,48 +108,112 @@ func (s *Setup) complete(ctx context.Context, a *Account) error {
 			return fmt.Errorf("make the person an administrator: %w", err)
 		}
 	}
-	if !s.has("etc/subuid", a.Name) || !s.has("etc/subgid", a.Name) {
-		s.try("subids", s.must(ctx, Command{Args: []string{"/usr/bin/usermod", "--add-subids", a.Name}}))
+	s.try("groups", s.shadowGroups(a.Name))
+	for _, f := range []string{"etc/subuid", "etc/subgid"} {
+		if !s.has(f, a.Name) {
+			s.try("containers", s.numbers(f, a.Name))
+		}
 	}
 	return nil
 }
 
-// home creates the folder of the person. Its own subvolume makes it possible to
-// go back to a restore point. It belongs to the person before anything is put
-// into it, and that happens with their rights: nothing in there can lead root
-// astray.
-func (s *Setup) home(ctx context.Context, a *Account) error {
-	dir := s.path(a.Home)
-	if !exists(dir) {
-		if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil {
-			return err
-		}
-		made := errors.New("no subvolumes here")
-		if s.Btrfs(filepath.Dir(dir)) {
-			made = s.must(ctx, Command{Args: []string{"/usr/bin/btrfs", "subvolume", "create", a.Home}})
-		}
-		if made != nil {
-			s.before()
-			if err := os.Mkdir(dir, 0o700); err != nil {
-				return err
-			}
-		}
+// shadowGroups brings gshadow to the state of the group file: the two are written
+// one after the other. The tool for this (grpconv) would also throw out the
+// groups that live in /usr/lib/group.
+func (s *Setup) shadowGroups(name string) error {
+	const file = "etc/gshadow"
+	info, err := os.Stat(s.path(file))
+	if os.IsNotExist(err) {
+		return nil
 	}
-	info, err := os.Lstat(dir)
-	if err != nil {
+	old, readErr := os.ReadFile(s.path(file))
+	if err := errors.Join(err, readErr); err != nil {
 		return err
 	}
-	if !info.IsDir() {
-		return errors.New("something else is in the place of the home folder")
+	var lines []string
+	own := false
+	for line := range strings.Lines(string(old)) {
+		f := strings.Split(strings.TrimRight(line, "\n"), ":")
+		own = own || f[0] == name
+		if f[0] == admins && len(f) == 4 && !slices.Contains(strings.Split(f[3], ","), name) {
+			f[3] = strings.TrimPrefix(f[3]+","+name, ",")
+		}
+		lines = append(lines, strings.Join(f, ":")+"\n")
+	}
+	if !own {
+		lines = append(lines, name+":!::\n")
+	}
+	if all := strings.Join(lines, ""); all != string(old) {
+		return s.write(file, all, info.Mode().Perm())
+	}
+	return nil
+}
+
+// numbers gives the person a range of numbers for the people inside of their
+// containers, as useradd does it (/etc/login.defs).
+func (s *Setup) numbers(file, name string) error {
+	const first, count = 524288, 65536
+	next := uint64(first)
+	old, err := os.ReadFile(s.path(file))
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	for line := range strings.Lines(string(old)) {
+		f := strings.Split(strings.TrimSpace(line), ":")
+		if len(f) != 3 {
+			continue
+		}
+		from, fromErr := strconv.ParseUint(f[1], 10, 32)
+		n, nErr := strconv.ParseUint(f[2], 10, 32)
+		if fromErr == nil && nErr == nil {
+			next = max(next, from+n)
+		}
+	}
+	return s.write(file, fmt.Sprintf("%s%s:%d:%d\n", old, name, next, count), 0o644)
+}
+
+// home creates the folder of the person. Its own subvolume makes it possible to
+// go back to a restore point. It gets its name when it is complete: what has the
+// name is never touched again, as the person may have used it.
+func (s *Setup) home(ctx context.Context, a *Account) error {
+	dir := s.path(a.Home)
+	if info, err := os.Lstat(dir); err == nil {
+		if !info.IsDir() {
+			return errors.New("something else is in the place of the home folder")
+		}
+		if st, ok := info.Sys().(*syscall.Stat_t); ok && st.Uid == 0 {
+			s.before()
+			return errors.Join(os.Lchown(dir, int(a.UID), int(a.GID)), os.Chmod(dir, 0o700))
+		}
+		return nil
+	}
+	name := filepath.Join(filepath.Dir(a.Home), "."+a.Name+".new")
+	next := s.path(name)
+	s.before()
+	if err := errors.Join(os.MkdirAll(filepath.Dir(dir), 0o755), os.RemoveAll(next)); err != nil {
+		return err
+	}
+	made := errors.New("no subvolumes here")
+	if s.Btrfs(filepath.Dir(dir)) {
+		made = s.must(ctx, Command{Args: []string{"/usr/bin/btrfs", "subvolume", "create", name}})
+	}
+	if made != nil {
+		s.before()
+		if err := os.Mkdir(next, 0o700); err != nil {
+			return err
+		}
 	}
 	s.before()
-	if err := errors.Join(os.Lchown(dir, int(a.UID), int(a.GID)), os.Chmod(dir, 0o700)); err != nil {
+	if err := errors.Join(os.Lchown(next, int(a.UID), int(a.GID)), os.Chmod(next, 0o700)); err != nil {
 		return err
 	}
 	if isDir(s.path("etc/skel")) {
-		s.try("first files", s.must(ctx, Command{As: a, Args: []string{"/usr/bin/cp", "--recursive", "--no-dereference", "--update=none", "/etc/skel/.", a.Home}}))
+		// With the rights of the person, so that everything belongs to them.
+		s.try("first files", s.must(ctx, Command{As: a, Args: []string{"/usr/bin/cp", "--recursive", "--no-dereference", "/etc/skel/.", name}}))
 	}
-	return nil
+	s.Sync()
+	s.before()
+	return os.Rename(next, dir)
 }
 
 // password hands the hash to the account and takes it out of the file.

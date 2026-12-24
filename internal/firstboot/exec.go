@@ -38,7 +38,6 @@ func (s *Setup) exec(ctx context.Context, c Command) (string, error) {
 	cmd.Dir, cmd.Env = "/", []string{"PATH=/usr/bin", "LANG=C.UTF-8"}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if a := c.As; a != nil {
-		cmd.Dir = a.Home
 		cmd.Env = append([]string{"PATH=/usr/bin", "HOME=" + a.Home, "USER=" + a.Name, "LOGNAME=" + a.Name, "SHELL=" + a.Shell},
 			environment(s.plan.Language, s.plan.Locale)...)
 		cmd.SysProcAttr.Credential = &syscall.Credential{Uid: a.UID, Gid: a.GID, Groups: s.groups(a)}

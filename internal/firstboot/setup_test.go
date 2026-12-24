@@ -45,8 +45,8 @@ func TestFirstStart(t *testing.T) {
 	}
 	for _, want := range []string{
 		"useradd --no-create-home --home-dir /var/home/deniz --shell /usr/bin/fish --groups wheel --comment Deniz Kaya deniz",
-		"btrfs subvolume create /var/home/deniz",
-		"deniz$ cp --recursive --no-dereference --update=none /etc/skel/. /var/home/deniz",
+		"btrfs subvolume create /var/home/.deniz.new",
+		"deniz$ cp --recursive --no-dereference /etc/skel/. /var/home/.deniz.new",
 		"chpasswd --encrypted",
 		"systemctl set-environment LANG=tr_TR.UTF-8",
 		"deniz$ setup ",
@@ -324,6 +324,38 @@ func TestHomeIsNotFollowed(t *testing.T) {
 	}
 	if err, _ := c.start(); err == nil {
 		t.Error("a link was taken for the home folder")
+	}
+}
+
+func TestNumbersForContainers(t *testing.T) {
+	c := newPC(t, plan)
+	c.put("etc/subuid", "ada:524288:65536\nold:100000:65536\nnonsense\n")
+	if err := errors.Join(c.setup.numbers("etc/subuid", "deniz"), c.setup.numbers("etc/subgid", "deniz")); err != nil {
+		t.Fatal(err)
+	}
+	if got := c.get("etc/subuid"); !strings.HasSuffix(got, "\nnonsense\ndeniz:589824:65536\n") {
+		t.Errorf("subuid: %q", got)
+	}
+	if got := c.get("etc/subgid"); got != "deniz:524288:65536\n" {
+		t.Errorf("subgid: %q", got)
+	}
+}
+
+// Somebody has used the computer already when the file is still there: nothing in
+// their home folder is changed.
+func TestLeavesAUsedHomeAlone(t *testing.T) {
+	c := newPC(t, plan)
+	if err, _ := c.start(); err != nil {
+		t.Fatal(err)
+	}
+	c.put("var/home/deniz/.bashrc", "mine\n")
+	c.put(File, plan)
+	c.boot()
+	if err, _ := c.start(); err != nil {
+		t.Fatal(err)
+	}
+	if got := c.get("var/home/deniz/.bashrc"); got != "mine\n" {
+		t.Errorf("a file of the person was replaced: %q", got)
 	}
 }
 

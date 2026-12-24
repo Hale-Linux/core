@@ -157,6 +157,8 @@ func (c *pc) run(_ context.Context, cmd Command) (string, error) {
 			c.put("etc/group", strings.Replace(c.get("etc/group"), "wheel:x:10:", "wheel:x:10:"+last, 1)+fmt.Sprintf("%s:x:%d:\n", last, group()))
 		}
 		c.maybeCut()
+		c.put("etc/gshadow", strings.Replace(c.get("etc/gshadow"), "wheel:::", "wheel:::"+last, 1)+last+":!::\n")
+		c.maybeCut()
 		c.add("etc/subuid", last+":524288:65536")
 		c.maybeCut()
 		c.add("etc/subgid", last+":524288:65536")
@@ -164,14 +166,6 @@ func (c *pc) run(_ context.Context, cmd Command) (string, error) {
 	case "groupadd":
 		c.add("etc/group", last+":x:"+flag("--gid")+":")
 	case "usermod":
-		if slices.Contains(cmd.Args, "--add-subids") {
-			for _, f := range []string{"etc/subuid", "etc/subgid"} {
-				if !strings.Contains(c.get(f), last+":") {
-					c.add(f, last+":524288:65536")
-				}
-			}
-			return "", nil
-		}
 		c.put("etc/group", strings.Replace(c.get("etc/group"), "wheel:x:10:", "wheel:x:10:"+last, 1))
 	case "chpasswd":
 		user, secret, _ := strings.Cut(strings.TrimSpace(cmd.Input), ":")
@@ -185,9 +179,8 @@ func (c *pc) run(_ context.Context, cmd Command) (string, error) {
 	case "btrfs":
 		return "", os.Mkdir(c.file(last), 0o755)
 	case "cp":
-		if err := os.CopyFS(c.file(last), os.DirFS(c.file("etc/skel"))); err != nil && !errors.Is(err, os.ErrExist) {
-			return "", err
-		}
+		c.maybeCut()
+		return "", os.CopyFS(c.file(last), os.DirFS(c.file("etc/skel")))
 	}
 	return "", nil
 }
