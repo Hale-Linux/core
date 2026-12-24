@@ -18,6 +18,11 @@ The programs behind the desktop of Hale, in Go:
 
 Go 1.27 or newer. The race detector used by `make check` also needs a C compiler.
 
+Given an unpacked system with the assistant in it, `hale-session` is tested against the real one, with
+a model that only pretends:
+
+    MEMO_ROOT=/some/root go test -run Real ./internal/session
+
 ## Work on the desktop without an assistant
 
     dbus-run-session -- sh -c 'hale-session --demo demo/story.json & your-program'
