@@ -108,6 +108,11 @@ func (c *Client) SetMode(ctx context.Context, mode string) (a api.Answer, err er
 	return a, err
 }
 
+// SetMood says whether the desktop of whoever calls is dark or bright.
+func (c *Client) SetMood(ctx context.Context, mood string) error {
+	return c.call(ctx, 0, nil, "SetMood", mood)
+}
+
 // Cancel withdraws a request or stops it.
 func (c *Client) Cancel(ctx context.Context, event string) error {
 	return c.call(ctx, 0, nil, "Cancel", event)

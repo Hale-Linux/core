@@ -10,6 +10,7 @@ import (
 	"github.com/Hale-Linux/core/internal/api"
 	"github.com/Hale-Linux/core/internal/memotest"
 	"github.com/Hale-Linux/core/internal/notify"
+	"github.com/Hale-Linux/core/internal/system"
 	"github.com/Hale-Linux/core/internal/text"
 )
 
@@ -273,13 +274,39 @@ func TestMoodIsFollowed(t *testing.T) {
 	if v := r.View(); v.Mood != Night || v.MoodChoice != Auto {
 		t.Errorf("got %+v", v)
 	}
+	r.soon("the login screen knows", func() bool { return r.haled.told() == "auto" })
 	if err := r.SetMood(Day); err != nil {
 		t.Fatal(err)
 	}
 	r.soon("day", func() bool { v := r.desk.view(); return v.Mood == Day && v.MoodChoice == Day })
 	r.write(r.home+"/kdeglobals", "[General]\nColorScheme=HaleGece\n[KDE]\nAutomaticLookAndFeel=true\n") // in the settings of Plasma
 	r.soon("night again", func() bool { v := r.desk.view(); return v.Mood == Night && v.MoodChoice == Auto })
+	r.soon("the login screen knows it all", func() bool { return r.haled.told() == "auto day auto" })
+	for range 3 { // the clock changes the look, or something else in the file: nothing new
+		r.write(r.home+"/kdeglobals", "[General]\nColorScheme=HaleGunduz\n[KDE]\nAutomaticLookAndFeel=true\n")
+		time.Sleep(3 * r.Pace.Settled)
+	}
+	if r.haled.told() != "auto day auto" {
+		t.Errorf("told %q", r.haled.told())
+	}
 	if err := r.SetMood("dusk"); !errors.Is(err, ErrInvalid) {
 		t.Errorf("got %v", err)
+	}
+}
+
+// When haled cannot take it, it is told again a few times, and never without end.
+func TestMoodIsToldAgain(t *testing.T) {
+	r := setUp(t, func(r *rig) { r.haled.away = errors.New("busy") })
+	r.soon("three times", func() bool { return len(strings.Fields(r.haled.told())) >= 3 })
+	r.haled.mu.Lock()
+	r.haled.away, r.haled.moods = nil, nil
+	r.haled.mu.Unlock()
+	r.soon("once more", func() bool { return r.haled.told() == "auto" })
+
+	refused := setUp(t, func(r *rig) { r.haled.away = system.ErrAway })
+	refused.soon("told", func() bool { return refused.haled.told() != "" })
+	time.Sleep(20 * time.Millisecond)
+	if refused.haled.told() != "auto" {
+		t.Errorf("told %q", refused.haled.told())
 	}
 }

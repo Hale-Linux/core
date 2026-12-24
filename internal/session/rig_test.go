@@ -240,6 +240,8 @@ type haled struct {
 	waiting []api.Pending
 	calls   []string
 	broken  error
+	moods   []string
+	away    error // what SetMood ends with
 }
 
 func (h *haled) Watch(_ context.Context, heard func(string, uint32)) error {
@@ -292,6 +294,15 @@ func (h *haled) Cancel(_ context.Context, id string) error {
 }
 
 func (h *haled) ShowApproval(context.Context) error { return h.did("show") }
+
+func (h *haled) SetMood(_ context.Context, mood string) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.moods = append(h.moods, mood)
+	return h.away
+}
+
+func (h *haled) told() string { h.mu.Lock(); defer h.mu.Unlock(); return strings.Join(h.moods, " ") }
 
 func (h *haled) called() string { h.mu.Lock(); defer h.mu.Unlock(); return strings.Join(h.calls, ", ") }
 

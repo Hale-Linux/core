@@ -152,6 +152,10 @@ when nobody can tell. Such a version is never installed on its own, and for a pe
 * `GetMode() → s`, `SetMode(s) → s`, `Lockdown()`
 * `GetRules() → s`: what 3.2 comes to on this computer, `{"updates": "auto | off", "kinds": [{"title":
   {"tr", "en"}, "locked", "hybrid", "autonomous"}]}` with `run | hold | password | refuse` for each mode
+* `SetMood(s night | day | auto)`: how the desktop of whoever calls looks, for the screens before it. haled writes the word to `/var/lib/hale/mood/NAME`
+  (root, 0644), which the login screen reads; NAME comes from the number of the caller, numbers from 1000 to 60000 with an account that can log in. No approval, no event.
+  `hale-session` calls it at login and at every change, `auto` while the look follows the clock. Memo and all that runs below `memo.service` get `NotAllowed`.
+  `hale-firstboot` writes the first one from `look` (chapter 6), before the first login. The file of an account that is gone goes away with the next change.
 * `Execute(s request) → s`, `Retry(s event) → s`: the request and answer of 3.1, for programs of Hale
 * signals `EventsChanged()`, `PendingChanged(u count)`, `ModeChanged(s)`
 

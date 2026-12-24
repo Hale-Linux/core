@@ -24,6 +24,7 @@ type System interface {
 	Retry(ctx context.Context, event string) (api.Answer, error)
 	Cancel(ctx context.Context, event string) error
 	ShowApproval(ctx context.Context) error
+	SetMood(ctx context.Context, mood string) error
 	Watch(ctx context.Context, heard func(name string, count uint32)) error
 }
 
@@ -80,6 +81,7 @@ type Live struct {
 	news  chan struct{} // haled did something
 	asked chan struct{} // look what waits for approval
 	talks chan struct{} // the chats changed
+	dress chan struct{} // the desktop looks different
 	crew  chan struct{} // look who can answer
 	work  sync.WaitGroup
 	album *album
@@ -104,7 +106,7 @@ type Live struct {
 
 // NewLive prepares everything. Nothing happens before Run.
 func NewLive(ctx context.Context, p Parts) *Live {
-	l := &Live{Parts: p, ctx: ctx, view: make(chan struct{}, 1), flow: make(chan struct{}, 1), news: make(chan struct{}, 1), asked: make(chan struct{}, 1), talks: make(chan struct{}, 1), crew: make(chan struct{}, 1),
+	l := &Live{Parts: p, ctx: ctx, view: make(chan struct{}, 1), flow: make(chan struct{}, 1), news: make(chan struct{}, 1), asked: make(chan struct{}, 1), talks: make(chan struct{}, 1), crew: make(chan struct{}, 1), dress: make(chan struct{}, 1),
 		album: &album{dir: p.Copies, log: p.Log}, notices: map[string]uint32{}}
 	l.link = newLink(p.Place, p.Log, l.heard, func() { poke(l.view); poke(l.crew) })
 	l.model, _ = p.Place.known()
@@ -120,7 +122,7 @@ func NewLive(ctx context.Context, p Parts) *Live {
 func (l *Live) Run() {
 	var all sync.WaitGroup
 	for _, part := range []func(){
-		func() { l.link.run(l.ctx) }, l.followSettings, l.followSystem, l.followUpdates, l.followLooks, l.followDesign, l.followTalks, l.followAssistants,
+		func() { l.link.run(l.ctx) }, l.followSettings, l.followSystem, l.followUpdates, l.followLooks, l.followDesign, l.followTalks, l.followMood, l.followAssistants,
 		func() { l.announce(l.view, 0, func() { l.Out.ViewChanged(l.View()) }) },
 		// haled may report many changes within a moment.
 		func() { l.announce(l.flow, 200*time.Millisecond, l.Out.FlowChanged) },
@@ -318,6 +320,7 @@ func (l *Live) SetMood(choice string) error {
 func (l *Live) readMood() {
 	mood, choice := l.Looks.Mood()
 	l.change(func() { l.mood, l.choice = mood, choice })
+	poke(l.dress)
 }
 
 // fail translates what haled's client says.

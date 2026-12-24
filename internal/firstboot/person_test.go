@@ -25,9 +25,26 @@ func with(look, picture string) string {
 }
 
 const (
+	moodFile     = "var/lib/hale/mood/deniz"
 	settingsFile = "var/home/deniz/.config/kdeglobals"
 	onlyNight    = "\n[KDE]\nAutomaticLookAndFeel=false\nLookAndFeelPackage=org.halelinux.gece.desktop\n"
 )
+
+// The login screen knows the look before anybody has logged in.
+func TestMoodBeforeTheFirstLogin(t *testing.T) {
+	for look, want := range map[string]string{`"look":"day",`: "day\n", `"look":"auto",`: "auto\n", `"look":"?",`: "night\n"} {
+		c := newPC(t, with(look, ""))
+		if err, _ := c.start(); err != nil {
+			t.Fatal(err)
+		}
+		if got := c.get(moodFile); got != want {
+			t.Errorf("%s %q, want %q", look, got, want)
+		}
+		if info, err := os.Stat(c.file(moodFile)); err != nil || info.Mode().Perm() != 0o644 {
+			t.Errorf("%v, %v", info, err)
+		}
+	}
+}
 
 // Whoever chose night, or was never asked, gets it for good and not by the clock.
 func TestLook(t *testing.T) {

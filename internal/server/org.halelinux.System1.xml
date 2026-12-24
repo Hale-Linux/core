@@ -50,6 +50,10 @@
     <method name="GetRules">
       <arg name="rules" type="s" direction="out"/>
     </method>
+    <!-- How the own desktop looks: night, day or auto. For the login screen. -->
+    <method name="SetMood">
+      <arg name="mood" type="s" direction="in"/>
+    </method>
     <!-- Locks at once, stops what runs and withdraws what waits. -->
     <method name="Lockdown"/>
     <signal name="EventsChanged"/>

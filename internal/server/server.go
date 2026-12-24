@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/Hale-Linux/core/internal/engine"
+	"github.com/Hale-Linux/core/internal/mood"
 	"github.com/Hale-Linux/core/internal/policy"
 )
 
@@ -20,6 +21,8 @@ type Server struct {
 	Engine  *engine.Engine
 	Log     *slog.Logger
 	Version string
+	// Mood writes down how the desktop of a person looks.
+	Mood func(uid uint32, word string) error
 	// Start starts the approval screen when it is wanted and not there.
 	Start func() error
 	// Who names a caller; tests put something else in its place.
@@ -36,7 +39,7 @@ type Server struct {
 
 // New prepares a server. Engine has to be set before anything is served.
 func New(log *slog.Logger, version string) *Server {
-	return &Server{Log: log, Version: version, Who: callerOf, screens: map[*screen]bool{}, last: time.Now()}
+	return &Server{Log: log, Version: version, Who: callerOf, Mood: func(uint32, string) error { return mood.ErrNobody }, screens: map[*screen]bool{}, last: time.Now()}
 }
 
 // Idle reports whether nobody has needed the service for a while.

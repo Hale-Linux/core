@@ -14,6 +14,7 @@ import (
 	"github.com/Hale-Linux/core/internal/api"
 	"github.com/Hale-Linux/core/internal/dbusx"
 	"github.com/Hale-Linux/core/internal/engine"
+	"github.com/Hale-Linux/core/internal/mood"
 )
 
 //go:embed org.halelinux.System1.xml
@@ -87,6 +88,10 @@ func (m methods) problem(err error) *dbus.Error {
 		return dbusx.Error(errorPrefix+"NotAllowed", engine.ErrAway.Error())
 	case errors.Is(err, errAround):
 		return dbusx.Error(errorPrefix+"NotAllowed", errAround.Error())
+	case errors.Is(err, mood.ErrNobody):
+		return dbusx.Error(errorPrefix+"NotAllowed", err.Error())
+	case errors.Is(err, mood.ErrWord):
+		return dbusx.Error(errorPrefix+"Invalid", err.Error())
 	case errors.Is(err, action.ErrBadRequest):
 		return dbusx.Error(errorPrefix+"Invalid", err.Error())
 	}
@@ -180,6 +185,17 @@ func (m methods) Retry(sender dbus.Sender, event string) (string, *dbus.Error) {
 func (m methods) SetMode(sender dbus.Sender, mode string) (string, *dbus.Error) {
 	return m.answer(sender, func(ctx context.Context, by engine.Caller) (api.Answer, error) {
 		return m.bus.server.Engine.SetMode(ctx, by, mode, busWait)
+	})
+}
+
+// SetMood is about a colour and nothing else: nobody is asked, and nothing goes into
+// the journal. The assistant changes looks in the open, and the desktop tells it here.
+func (m methods) SetMood(sender dbus.Sender, mood string) *dbus.Error {
+	return m.with(sender, false, func(_ context.Context, by engine.Caller) error {
+		if by.Actor != api.ActorUser {
+			return errAround
+		}
+		return m.bus.server.Mood(by.UID, mood)
 	})
 }
 

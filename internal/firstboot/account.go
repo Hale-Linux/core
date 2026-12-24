@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+
+	"github.com/Hale-Linux/core/internal/mood"
 )
 
 // Account is the person's account.
@@ -56,6 +58,8 @@ func (s *Setup) account(ctx context.Context) (*Account, error) {
 	if err := s.complete(ctx, a); err != nil {
 		return nil, err
 	}
+	// So that the very first login screen is as dark or bright as the desktop.
+	s.try("mood", s.write(filepath.Join(mood.Dir, a.Name), s.plan.Look+"\n", 0o644))
 	if err := s.home(ctx, a); err != nil {
 		return nil, err
 	}
