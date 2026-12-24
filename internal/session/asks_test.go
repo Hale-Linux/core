@@ -125,7 +125,7 @@ func TestApproval(t *testing.T) {
 		turn.Final("Yeniden başladı.")
 	}
 	id := r.ask("kulaklık bağlanmıyor")
-	r.ring(Working, "Yeniden başlatıyor")
+	r.ring(Working, "Bluetooth’u yeniden başlatıyor")
 	r.haled.asks("P9", "Memo", "kulaklık bağlanmıyor", deniz+1) // of somebody else
 	r.haled.asks("P0", "Memo", "başka bir iş", deniz)
 	r.haled.asks("P1", "Memo", "kulaklık bağlanmıyor", deniz)
@@ -135,10 +135,10 @@ func TestApproval(t *testing.T) {
 	r.ring(Waiting, "Bluetooth yeniden başlatılacak")
 	r.soon("four of them wait", func() bool { return r.desk.view().Pending == 4 })
 	now := r.Current()
-	if want := (api.Waiting{ID: "P1", Title: "Bluetooth yeniden başlatılacak", Text: "Hizmet kapanıp yeniden açılır. Kulaklık kopar. Geri almak gerekmez.", Where: "approval"}); now.State != Waiting || now.Pending == nil || *now.Pending != want {
+	if want := (api.Waiting{ID: "P1", Title: "Bluetooth yeniden başlatılacak", Text: "Hizmet kapanıp yeniden açılır. Kulaklık kopar.", Where: "approval"}); now.State != Waiting || now.Pending == nil || *now.Pending != want {
 		t.Errorf("got %+v, %+v", now, now.Pending)
 	}
-	if now.Steps[0] != (api.Step{Name: "Yeniden başlatıyor", State: "working"}) {
+	if now.Steps[0] != (api.Step{Name: "Bluetooth’u yeniden başlatıyor", State: "working"}) {
 		t.Errorf("the step: %+v", now.Steps[0])
 	}
 	if err := r.Decide("P1", true); err != nil || r.haled.called() != "show" {

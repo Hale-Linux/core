@@ -67,7 +67,7 @@ func (r *request) step(s memo.Step, now time.Time, lang string) (name string, se
 
 // shown is a step in words.
 func shown(s memo.Step, lang string) api.Step {
-	ph := words.For(s.Tool, s.Action)
+	ph := words.Step(s.Tool, s.Action, s.Args)
 	found := text.Clean(s.Found, 300)
 	or := func(t text.T) string {
 		if found != "" {
@@ -122,8 +122,8 @@ func explain(p api.Pending, lang string) string {
 			all = append(all, s)
 		}
 	}
-	if s := strings.TrimSpace(p.Undo.Text.In(lang)); s != "" {
-		all = append(all, s)
+	if s := words.CanUndo(p.Undo.Possible, p.Undo.Text); !s.Empty() {
+		all = append(all, s.In(lang))
 	}
 	return strings.Join(all, " ")
 }

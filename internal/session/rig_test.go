@@ -19,6 +19,7 @@ import (
 	"github.com/Hale-Linux/core/internal/notify"
 	"github.com/Hale-Linux/core/internal/system"
 	"github.com/Hale-Linux/core/internal/text"
+	"github.com/Hale-Linux/core/internal/words"
 )
 
 // rig is a session with a pretend assistant, haled and desktop.
@@ -292,7 +293,7 @@ func (h *haled) asks(id, who, reason string, uid uint32) {
 	h.mu.Lock()
 	h.waiting = append([]api.Pending{{ID: id, UID: uid, Created: time.Now().UnixMilli(), Title: text.New("Bluetooth yeniden başlatılacak", "Bluetooth will restart"),
 		Rows: []api.Row{{Text: text.New("Hizmet kapanıp yeniden açılır.", "The service restarts.")}, {Text: text.New("Kulaklık kopar.", "Headphones drop.")}},
-		Undo: api.PendingUndo{Text: text.New("Geri almak gerekmez.", "Nothing to undo.")}, Asked: api.Asked{Asker: asker, Quote: reason}}}, h.waiting...)
+		Undo: api.PendingUndo{Text: words.NoUndoNeeded}, Asked: api.Asked{Asker: asker, Quote: reason}}}, h.waiting...)
 	hear := h.hear
 	h.mu.Unlock()
 	hear("PendingChanged", 1)

@@ -64,7 +64,7 @@ var system = map[string]Phrase{
 	"sys_systemd_manage/logs":    p("Kayıtları okuyor", "Kayıtları okudu", "Reading the logs", "Read the logs"),
 	"sys_systemd_manage/start":   p("Hizmeti başlatıyor", "Hizmeti başlattı", "Starting a service", "Started a service"),
 	"sys_systemd_manage/stop":    p("Hizmeti durduruyor", "Hizmeti durdurdu", "Stopping a service", "Stopped a service"),
-	"sys_systemd_manage/restart": p("Yeniden başlatıyor", "Yeniden başlattı", "Restarting a service", "Restarted a service"),
+	"sys_systemd_manage/restart": p("Hizmeti yeniden başlatıyor", "Hizmeti yeniden başlattı", "Restarting a service", "Restarted a service"),
 	"sys_systemd_manage/enable":  p("Açılışa ekliyor", "Açılışa ekledi", "Turning a service on", "Turned a service on"),
 	"sys_systemd_manage/disable": p("Açılıştan çıkarıyor", "Açılıştan çıkardı", "Turning a service off", "Turned a service off"),
 

@@ -98,3 +98,54 @@ func TestQuestion(t *testing.T) {
 		t.Errorf("a long command: %v, it ends with %q", clear, about.TR[len(about.TR)-20:])
 	}
 }
+
+// A step names the thing it is about when people know it by a name.
+func TestStep(t *testing.T) {
+	for _, c := range [][4]string{
+		{"restart", `{"action":"restart","unit":"bluetooth.service"}`, "Bluetooth’u yeniden başlatıyor", "Restarting Bluetooth"},
+		{"restart", `{"unit":"NetworkManager"}`, "Ağ bağlantısını yeniden başlatıyor", "Restarting network connection"},
+		{"stop", `{"unit":"cups"}`, "Yazdırmayı durduruyor", "Stopping printing"},
+		{"start", `{"unit":"sshd"}`, "Uzaktan erişimi (SSH) başlatıyor", "Starting remote access (SSH)"},
+		{"enable", `{"unit":"plasma-plasmashell"}`, "Masaüstünü açılışa ekliyor", "Turning on desktop"},
+		{"disable", `{"unit":"packagekit"}`, "Yazılım yöneticisini açılıştan çıkarıyor", "Turning off software manager"},
+		{"restart", `{"unit":"flatpak-system-helper"}`, "Uygulama kurucuyu yeniden başlatıyor", "Restarting app installer"},
+		{"restart", `{"unit":"hale-guard"}`, "Hale korumasını yeniden başlatıyor", "Restarting Hale protection"},
+		{"restart", `{"unit":"iwd"}`, "Wi-Fi’yi yeniden başlatıyor", "Restarting Wi-Fi"},
+		{"restart", `{"unit":"docker"}`, "Docker’ı yeniden başlatıyor", "Restarting Docker"},
+		{"restart", `{"unit":"memo"}`, "Memo’yu yeniden başlatıyor", "Restarting Memo"},
+		// what nobody has a name for, and what is broken
+		{"restart", `{"unit":"foo-%s.service"}`, "Hizmeti yeniden başlatıyor", "Restarting a service"},
+		{"restart", `{"unit":7}`, "Hizmeti yeniden başlatıyor", "Restarting a service"},
+		{"restart", ``, "Hizmeti yeniden başlatıyor", "Restarting a service"},
+		{"logs", `{"unit":"bluetooth"}`, "Kayıtları okuyor", "Reading the logs"},
+	} {
+		if got := Step("sys_systemd_manage", c[0], c[1]).Doing; got != text.New(c[2], c[3]) {
+			t.Errorf("%s %s: got %+v", c[0], c[1], got)
+		}
+	}
+	if got := Step("web_search", "restart", `{"unit":"bluetooth"}`).Did.TR; got != "Web’de aradı" {
+		t.Errorf("got %q", got)
+	}
+	for unit, name := range services {
+		if name.TR != name.EN && strings.HasSuffix(accusative(name), "’") {
+			t.Errorf("%s: %q", unit, accusative(name))
+		}
+	}
+}
+
+func TestCanUndo(t *testing.T) {
+	for _, c := range []struct {
+		possible bool
+		answer   text.T
+		want     string
+	}{
+		{true, text.New("Evet, yeniden kurulur.", "Yes."), "Sonradan geri alınabilir."},
+		{false, text.New("Hayır, geri alınamaz.", "No."), "Geri alınamaz."},
+		{false, NoUndoNeeded, ""},
+		{false, text.T{}, ""},
+	} {
+		if got := CanUndo(c.possible, c.answer).TR; got != c.want {
+			t.Errorf("%v %q: got %q", c.possible, c.answer.TR, got)
+		}
+	}
+}

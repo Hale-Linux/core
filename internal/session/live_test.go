@@ -155,7 +155,7 @@ func TestWhatTheRingShows(t *testing.T) {
 		r.soon("Memo answers", func() bool { return r.desk.view().Ready })
 		for _, c := range [][5]string{
 			{"thinking", "", "", Working, "Düşünüyor"}, {"generating", "", "", Working, "Yanıt hazırlıyor"}, {"tool", "web_search", "", Working, "Web’de arıyor"},
-			{"tool", "sys_systemd_manage", "restart", Working, "Yeniden başlatıyor"}, {"writing", "write_file", "", Working, "Dosya yazıyor"},
+			{"tool", "sys_systemd_manage", "restart", Working, "Hizmeti yeniden başlatıyor"}, {"writing", "write_file", "", Working, "Dosya yazıyor"},
 			{"speaking", "", "", Working, "Konuşuyor"}, {"waiting", "run_command", "", Waiting, "Memo bir şey soruyor"}, {"tool", "brand_new", "", Working, "Bir iş yapıyor"},
 			{"done", "", "", Idle, "yazmaya başla"}, {"some new state", "", "", Idle, "yazmaya başla"},
 		} {
