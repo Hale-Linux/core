@@ -173,7 +173,7 @@ type Activity struct {
 	Tool   string `json:"tool_name"`
 	Action string `json:"action"`
 	// Assistants becomes another number when something about them may be different.
-	Assistants int64 `json:"assistants"`
+	Assistants uint64 `json:"assistants"`
 }
 
 // Follow reports what the assistant does, first how it is now, until ctx or the

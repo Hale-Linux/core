@@ -93,7 +93,7 @@ type Live struct {
 	req      *request      // the last one, running or not
 	last     talk
 	circle   circle
-	crewed   int64  // Activity.Assistants when circle was read
+	crewed   uint64  // Activity.Assistants when circle was read
 	look     string // JSON, or empty
 	mood     string
 	choice   string
