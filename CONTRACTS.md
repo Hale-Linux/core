@@ -42,7 +42,7 @@ trusted: `approved: true` in a request means nothing, only the approval screen c
 
 ```json
 {"tool": "sys_systemd_manage", "action": "restart", "args": {"unit": "bluetooth.service"},
- "target_subvol": "", "approved": true, "reason": "optional: what the person asked for"}
+ "target_subvol": "", "approved": true, "reason": "optional: why, in the words of the program"}
 ```
 
 answers with HTTP 200 for every decision, also a refusal:
@@ -92,9 +92,14 @@ The mode can be lowered by anyone in the session at once. Raising it is itself a
   or `critical`, whatever the table says.
 * Only administrators (group `wheel`) can ask for `system` and `critical` actions, read the logs of the
   system and install or remove applications. Others get `denied`.
-* `actor` and `asked.who` are what haled finds out by itself. The assistant is `Memo`, also through a
-  command that it runs (everything in `memo.service` and `memo.slice`), whatever such a command claims.
-* At most 5 requests wait per person, for 5 minutes each. A changed request is a new one.
+* `actor` and `asked` are what haled finds out by itself, never what a caller says. `actor` is `memo` also
+  for a command that the assistant runs (everything in `memo.service` and `memo.slice`).
+* At most 5 requests wait per person, for 5 minutes each. A changed request is a new one. What was refused
+  is not asked again for a minute, whoever asks: the assistant, a terminal or the desktop.
+* Whatever is executed is shown whole. A command has at most 4096 bytes, and all of them are in `code`.
+* `restart` of a unit that is off counts as a start: what has to stop for it is shown and judged as for `start`.
+* When `Lockdown` or a lower mode cannot be written to the disk, it is in force all the same. haled then
+  stays, tries again, and the event says that it only holds until the restart as long as that is so.
 
 `/usr/share/hale/policy.json` holds the mode, the protected list, the application source, the
 development boxes and how many restore points are kept. `/etc/hale/policy.json` may hold any part of it
@@ -104,8 +109,19 @@ starts with the next restart) or `off`. When that file is damaged, the mode is `
 
 A restore point is a read-only snapshot of a person's home, taken when the home is a btrfs subvolume.
 Going back to one replaces the home at the next start (`hale-restore.service`); the state before that is
-kept as a restore point itself. When there are 10, a new one takes the place of the oldest, but never of
-one that is younger than a week.
+kept as a restore point itself.
+
+* Taking back `create` deletes a restore point, so it asks for the password. Only a point that is younger than
+  ten minutes, was made by a request of the same person and is still the newest one goes without a question.
+* There is room for 10. A point that somebody asks for never pushes out another one: when the store is full
+  the request is refused with a sentence. Only haled's own points make room for each other.
+* A point that a home folder is about to go back to, and the one that will keep the present state, cannot be
+  deleted.
+
+Going back to an older version of the system (`bootc_rollback`) keeps the people, their passwords, Hale's rules
+(with the mode), the networks and the firewall as they are now. It says so: "Sistem programları eski sürümüne
+döner. Dosyaların, uygulamaların, parolan ve ayarların kalır." / "The system's programs go back to their older
+version. Your files, apps, password and settings stay."
 
 ### 3.3 System bus
 
@@ -120,21 +136,25 @@ one that is younger than a week.
 * signals `EventsChanged()`, `PendingChanged(u count)`, `ModeChanged(s)`
 
 `Execute`, `Undo`, `Retry` and `SetMode` answer as soon as it is done or the person is asked, after 3 s at
-the latest. With `running` or `pending_approval` the event `snapshot_id` tells how it goes on. It is there
+the latest. `Undo` and `Retry` keep the first asker and the reason of that time in `asked`; `actor` is who wants it
+now. With `running` or `pending_approval` the event `snapshot_id` tells how it goes on. It is there
 from that moment on, also while haled is still finding out what there is to do, and it comes to an end also
 when there was nothing to do. Only actions of the tier `read` have no event: send the same request again
 until the answer is there. `Cancel` also stops what is running.
 
-`ShowApproval` opens the screen, or fails with `Unknown` when nothing waits. haled leaves when it has had
-nothing to do for some minutes and comes back with the next call: keep the match rules, not its
-unique name. Errors: `org.halelinux.System1.Error.` + `Unknown | NotAllowed | Invalid | Failed`.
+`ShowApproval` opens the screen, or fails with `Unknown` when nothing waits. haled leaves when nobody is logged
+in and it has had nothing to do for some minutes, and comes back with the next call: keep the match rules, not
+its unique name. Errors: `org.halelinux.System1.Error.` + `Unknown | NotAllowed | Invalid | Failed`.
 
 ```json
 {"id": "01JFX…", "time": 1766534400123, "actor": "memo | user | system", "uid": 1000,
  "tool": "…", "action": "…", "title": {"tr": "Bluetooth yeniden başlatıldı", "en": "Bluetooth restarted"},
  "detail": {"tr": "…", "en": "…"}, "state": "running | waiting | done | failed | refused | undone",
- "undo": "yes | no | done", "reason": "…"}
+ "undo": "yes | no | done", "reason": "…", "asked": {"who": "Memo", "known": true, "path": ""}}
 ```
+
+`asked` says who asked first, as in 3.4 but without `quote`: that is `reason`. Events from before this field have
+none.
 
 `undo` is `no` where taking back is impossible or makes no sense, such as for something that was refused.
 A `running` event has `"progress": {"part": 0.42, "bytes": 0, "total": 0, "rate": 0, "eta": 0}` while something
@@ -144,17 +164,33 @@ is downloaded whose size is known (a new version of the system), with the meanin
 
 `/run/hale/approve.sock`, root only, one JSON object per line, used by `hale-approve` alone.
 
-* to haled: `{"op": "subscribe"}`, `{"op": "approve", "id", "hash", "with": "hold | password"}`, `{"op": "refuse", "id"}`
+* to haled: `{"op": "subscribe"}`, `{"op": "approve", "id", "hash", "with": "hold | password"}`, `{"op": "refuse", "id"}`,
+  `{"op": "reveal", "uid": 1000}`
 * from haled: `{"ev": "pending", "items": [Pending…]}` after subscribing and on every change,
-  `{"ev": "show"}` when the desktop asks to open the screen, `{"ev": "result", "id", "ok", "text"}`
+  `{"ev": "pending", "items": [], "locked": {"uid": 1000, "count": 2, "account": ""}}` instead of it while the session
+  is locked (see below), `{"ev": "show"}` when the desktop asks to open the screen, `{"ev": "result", "id", "ok", "text"}`
 
 ```json
 {"id": "…", "hash": "sha256 of the canonical request", "created": 0, "expires": 0, "uid": 1000,
  "title": {"tr": "Wi-Fi güç tasarrufu kapatılacak", "en": "Wi-Fi power saving will be turned off"},
  "rows": [{"label": {"tr": "Ne değişecek", "en": "What changes"}, "text": {"tr": "…", "en": "…"}, "code": "optional"}],
  "undo": {"possible": true, "text": {"tr": "…", "en": "…"}},
- "needs": "hold | password", "asked": {"who": "Memo", "quote": "what the person typed"}}
+ "needs": "hold | password",
+ "asked": {"who": "Memo", "known": true, "path": "", "account": "", "quote": "why, in the words of the program"}}
 ```
+
+Who asks:
+
+* `known` is true only for a name that haled has verified: `Memo` for a process whose program lies below
+  `/usr/lib/memo` and whose control group is that person's `memo.service` or one below it (the whole path is
+  compared); `Hale` and the names of desktop entries for programs below `/usr`. A missing `known` counts as false.
+* Everything else has `known` false: `who` is the file name of the program and `path` its whole path. The screen
+  shows both and calls it an unknown program, also when it is named like Memo or Hale. A program that lives
+  in a file system of its own (a container) has a path that begins with `/proc/PID/root/`.
+* `account` is the login name of the person, sent only while more than one person is logged in.
+* `quote` is the reason that the program gave, and the screens call it that: "Memo'nun verdiği gerekçe" / "The
+  reason Memo gave", for others "Programın verdiği gerekçe" / "The reason the program gave". It is never shown
+  as something that the person wrote.
 
 `hale-approve` checks the password itself through PAM (service `hale-approve`, user = `uid`) and only
 then sends `with: "password"`. haled rejects an approval whose hash, id or kind does not match.
@@ -163,8 +199,17 @@ then sends `with: "password"`. haled rejects an approval whose hash, id or kind 
   done; the request leaves `items` at the same moment.
 * What is about to happen is looked at once more after the approval. If it has changed, nothing is done
   and the request comes back with a new hash.
-* While the person's screen is locked, holding Enter is not enough: the request comes back and `needs`
-  the password.
+* With more than one person logged in, a request of somebody whose session is not in front `needs` the
+  password, whatever it is about.
+* haled remembers that a session was locked; it follows logind, also through sleep. Until the right password
+  was given on the approval screen the screen gets `locked` instead of the requests: whose session it is, how
+  many of their requests wait, and the account as in `asked`. It shows that and a password field, nothing else.
+  When PAM accepts the password of `uid` it sends `reveal`, haled answers with the requests as usual, and holding
+  Enter is enough again for what needs `hold`. An approval with the password proves the person as well.
+* A `LockedHint` that goes back to false on its own changes nothing. A new login begins unlocked. When the
+  approval screen closes while the session's own lock screen is still there, the session counts as locked again.
+* A line has either requests or `locked`, never both. An approval for a locked session is answered with a
+  `result` that is not `ok`.
 * haled starts `hale-approve.service` when somebody wants to see the screen and nobody is subscribed.
 
 ## 4. hale-session, one per logged-in person
@@ -275,8 +320,12 @@ keyboard and time zone, hands `memo` to the assistant's setup, labels what the i
 
 * `$XDG_RUNTIME_DIR/memo/address` holds the address of the running assistant (`http://127.0.0.1:PORT`),
   exactly while it answers. `memo.service` is of the type `notify` and belongs to `memo.slice`.
+* `$XDG_RUNTIME_DIR/memo/token` holds the key to that address: 64 hexadecimal digits, mode 0600, new at every
+  start of `memo.service`, written before `address`. Every request to the address carries
+  `Authorization: Bearer <token>`; without it the answer is 401. Whoever calls reads the file for each new
+  connection and once more after a 401.
 * `/usr/lib/memo/setup status` prints `{"configured": true | false, …}`. The desktop never asks this, it
   has `Configured`.
 * `memo gui [--chat ID]` shows the window, with `XDG_ACTIVATION_TOKEN` from whoever was clicked.
-* The assistant sends what the person typed as `reason` (3.1): it appears on the approval screen and
-  connects requests of one task.
+* The assistant sends what the person typed as `reason` (3.1): it appears on the approval screen as the
+  reason that Memo gave, and connects requests of one task.
