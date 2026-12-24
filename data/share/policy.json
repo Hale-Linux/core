@@ -17,7 +17,7 @@
      "why": {"tr": "Bu, açık oturumların kendisi.", "en": "This is the open session itself."}},
     {"units": ["emergency.*", "rescue.*", "debug-shell.*", "initrd-*", "halt-local.*", "rc-local.*", "systemd-reboot.*", "systemd-poweroff.*",
                "systemd-halt.*", "systemd-kexec.*", "systemd-soft-reboot.*", "systemd-suspend*", "systemd-hibernate*", "systemd-hybrid-sleep.*",
-               "systemd-exit.*", "systemd-factory-reset*", "systemd-firstboot.*", "systemd-homed-firstboot.*", "systemd-repart*", "systemd-debug-generator*"],
+               "systemd-exit.*", "selinux-autorelabel*", "dnf5-offline-transaction*", "system-update-cleanup.*", "systemd-factory-reset*", "systemd-firstboot.*", "systemd-homed-firstboot.*", "systemd-repart*", "systemd-debug-generator*"],
      "refuse": ["start", "stop", "restart", "enable", "disable"], "critical": [],
      "why": {"tr": "Bu hizmet bilgisayarı kapatabilir, sıfırlayabilir ya da korumasız açabilir.", "en": "This service can shut down, reset or unlock the computer."}},
     {"units": ["systemd-resolved.*", "systemd-timesyncd.*"],

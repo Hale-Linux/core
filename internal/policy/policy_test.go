@@ -82,6 +82,8 @@ func TestShippedPolicyProtects(t *testing.T) {
 		{"systemd-poweroff.service", "start", true, true},
 		{"systemd-factory-reset-request.service", "start", true, true},
 		{"debug-shell.service", "start", true, true},
+		{"selinux-autorelabel.service", "start", true, true},
+		{"selinux-autorelabel-mark.service", "enable", true, true},
 		{"user@1000.service", "stop", true, true},
 		{"sshd.service", "start", false, true},
 		{"sshd.service", "stop", false, false},
