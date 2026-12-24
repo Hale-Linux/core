@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -15,7 +16,10 @@ import (
 )
 
 // Desktop reaches hale-session over the session bus.
-type Desktop struct{ Conn *dbus.Conn }
+type Desktop struct {
+	Conn *dbus.Conn
+	Look time.Duration // between looks whether a request has ended unheard, default 10 s
+}
 
 func (d Desktop) call(ctx context.Context, method string, args ...any) *dbus.Call {
 	return d.Conn.Object(api.SessionName, api.SessionPath).CallWithContext(ctx, method, 0, args...)
@@ -34,6 +38,8 @@ func failed(err error) error {
 		return say("Memo şu an çalışıyor. Bitmesini bekle ya da masaüstünden durdur.", "Memo is working. Wait for it or stop it on the desktop.")
 	case "NotReady":
 		return say("Memo kullanılamıyor: kurulu değil ya da ayarı yapılmadı.", "Memo cannot be used: it is not installed or not set up.")
+	case "NotAllowed":
+		return say("Buna yalnızca sen karar verebilirsin, Memo senin yerine soramaz.", "Only you can decide that, Memo cannot ask for it in your place.")
 	case "Invalid":
 		return say("İstek boş ya da çok uzun.", "The request is empty or too long.")
 	case "org.freedesktop.DBus.Error.ServiceUnknown", "org.freedesktop.DBus.Error.NameHasNoOwner":
@@ -89,7 +95,7 @@ func (d Desktop) Ask(ctx context.Context, question string, hear func(kind, text 
 		return failed(err)
 	}
 	// Signals can get lost when the service falls over: look now and then.
-	look := time.NewTicker(10 * time.Second)
+	look := time.NewTicker(cmp.Or(d.Look, 10*time.Second))
 	defer look.Stop()
 	for {
 		select {
@@ -119,6 +125,10 @@ func (d Desktop) Ask(ctx context.Context, question string, hear func(kind, text 
 			}
 			kind, _ := s.Body[1].(string)
 			piece, _ := s.Body[2].(string)
+			if kind == "done" || kind == "error" {
+				// Whoever reads what goes on needs no message on the desktop.
+				_ = d.read(ctx, &api.Current{}, "Current")
+			}
 			if kind == "error" {
 				return &problem{text.Same(piece), bad}
 			}
