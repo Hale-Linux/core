@@ -42,21 +42,23 @@ func (l *Live) seen(since time.Time) bool {
 	return l.looked.After(since)
 }
 
-// tell shows a message. The desktop gets time to start before it answers: a
-// message whose number is not known would stay, and its buttons would do nothing.
-func (l *Live) tell(key string, m notify.Message, chosen func(action, token string)) {
+// tell shows a message and reports whether it could. The desktop gets time to start
+// before it answers: a message whose number is not known would stay, and its buttons
+// would do nothing.
+func (l *Live) tell(key string, m notify.Message, chosen func(action, token string)) bool {
 	ctx, cancel := context.WithTimeout(l.ctx, 2*time.Minute)
 	defer cancel()
 	shown, err := l.Notices.Show(ctx, m, chosen)
 	if err != nil {
 		l.Log.Warn("a message cannot be shown", "error", err)
-		return
+		return false
 	}
 	if key != "" {
 		l.mu.Lock()
 		l.notices[key] = shown
 		l.mu.Unlock()
 	}
+	return true
 }
 
 // forget takes the message about something away.

@@ -49,6 +49,7 @@ type Parts struct {
 	Out     Listener
 	Log     *slog.Logger
 	Now     func() time.Time
+	Booted  func() time.Time // when the computer started
 	Pace    Pace
 }
 

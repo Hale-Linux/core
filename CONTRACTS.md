@@ -343,9 +343,8 @@ else in this chapter is the same for all.
 In `Flow` a request to the assistant is an event with `actor` `memo`, `tool` `ask`, an empty `undo`, the
 request as `title` and the first sentences of the answer as `detail`.
 
-The service sends the desktop messages about finished work, questions and waiting approvals, each only when
-nobody has read `Current()` since, and one when a new version of the system got ready by itself. The desktop
-does not send any about these.
+The service sends the desktop messages about finished work, questions and waiting approvals, each only when nobody has read `Current()` since, and one when a new version
+of the system got ready by itself, also when that was before the login: once for each version, and only while it waits. The desktop does not send any about these.
 
 `hale-session --demo FILE` plays a scenario from `/usr/share/hale/demo/` without assistant and `haled`;
 `--at MARK` jumps to one moment and stays there, `--lang tr|en` and `--speed N` do what they say.

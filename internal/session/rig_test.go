@@ -79,7 +79,7 @@ func setUp(t *testing.T, before ...func(*rig)) *rig {
 	}
 	r.Live = NewLive(ctx, Parts{
 		Lang: orElse(r.lang, "tr"), UID: deniz, Log: slog.New(slog.NewTextHandler(&locked{b: &out}, nil)), Now: r.clock, Out: r.out, System: r.system, Notices: r.board, Diary: diary,
-		State: filepath.Join(dir, "state"), Copies: filepath.Join(dir, "pictures"), Design: filepath.Join(dir, "config", "hale", "look.json"),
+		State: filepath.Join(dir, "state"), Booted: func() time.Time { return time.Now().Add(-2 * time.Hour) }, Copies: filepath.Join(dir, "pictures"), Design: filepath.Join(dir, "config", "hale", "look.json"),
 		Pace: Pace{FailureShows: 400 * time.Millisecond, NotSeen: 60 * time.Millisecond, SameTopic: Normal.SameTopic, Aftermath: 20 * time.Millisecond, Settled: 10 * time.Millisecond, AfterLogin: time.Millisecond, News: time.Millisecond},
 		Looks: &Looks{Files: []string{filepath.Join(dir, "kdeglobals")}, Names: names, Now: time.Now, Run: func(_ context.Context, name string, args ...string) error {
 			if name == "plasma-apply-lookandfeel" {
@@ -309,7 +309,11 @@ func (h *haled) called() string { h.mu.Lock(); defer h.mu.Unlock(); return strin
 // does lets something happen that nobody asked for.
 func (h *haled) does(e api.Event) {
 	h.mu.Lock()
-	h.events = append([]api.Event{e}, slices.DeleteFunc(h.events, func(old api.Event) bool { return old.ID == e.ID })...)
+	if i := slices.IndexFunc(h.events, func(old api.Event) bool { return old.ID == e.ID }); i >= 0 {
+		h.events[i] = e // it stays where it began
+	} else {
+		h.events = append([]api.Event{e}, h.events...)
+	}
 	hear := h.hear
 	h.mu.Unlock()
 	hear("EventsChanged", 0)

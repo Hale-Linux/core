@@ -112,6 +112,16 @@ func wait(ctx context.Context, buses ...*dbus.Conn) error {
 	}
 }
 
+// booted is when the computer started, by the clock of now: it can be set right after
+// the start.
+func booted() time.Time {
+	var now syscall.Sysinfo_t
+	if err := syscall.Sysinfo(&now); err != nil {
+		return time.Time{}
+	}
+	return time.Now().Add(-time.Duration(now.Uptime) * time.Second)
+}
+
 // here finds everything the service works with in this session.
 func here(bus, system *dbus.Conn, lang string, log *slog.Logger) (p session.Parts, err error) {
 	home, err := os.UserHomeDir()
@@ -154,6 +164,7 @@ func here(bus, system *dbus.Conn, lang string, log *slog.Logger) (p session.Part
 		Diary:   diary,
 		Looks:   &session.Looks{Files: session.Settings(home, os.Getenv), Names: names, Run: session.Outside, Now: time.Now},
 		State:   state,
+		Booted:  booted,
 		Copies:  filepath.Join(dir, "hale", "pictures"),
 		Design:  filepath.Join(config, "hale", "look.json"),
 		Notices: notify.New(bus, "Memo", "com.memo.memo_flutter"),

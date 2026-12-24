@@ -4,10 +4,13 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
 	"github.com/Hale-Linux/core/internal/api"
+	"github.com/Hale-Linux/core/internal/atomicfile"
 	"github.com/Hale-Linux/core/internal/journal"
 	"github.com/Hale-Linux/core/internal/memo"
 	"github.com/Hale-Linux/core/internal/notify"
@@ -75,30 +78,44 @@ func (l *Live) readPending() {
 	}
 }
 
-// followUpdates says once that a new version of the system got ready by itself.
-// Everything else that nobody asked for can wait until somebody reads the flow.
+// followUpdates says that a new version of the system got ready by itself, once for
+// each version, also when that was before the login. Everything else that nobody
+// asked for can wait until somebody reads the flow.
 func (l *Live) followUpdates() {
-	since, loading, told := l.Now().UnixMilli(), "", ""
-	l.announce(l.news, l.Pace.News, func() {
+	file := filepath.Join(l.State, "update-told")
+	raw, _ := os.ReadFile(file)
+	told := string(raw)
+	look := func() {
 		ctx, cancel := context.WithTimeout(l.ctx, busLimit)
 		defer cancel()
-		events, err := l.System.Events(ctx, 5, 0)
+		// A download can take hours, and much can happen meanwhile.
+		events, err := l.System.Events(ctx, 50, 0)
 		if err != nil {
 			l.Log.Warn("the events of the system cannot be read", "error", err)
 			return
 		}
-		i := slices.IndexFunc(events, func(e api.Event) bool { return e.Action == "bootc_upgrade" && e.Actor == api.ActorSystem })
+		// The last thing that changed which version starts next.
+		i := slices.IndexFunc(events, func(e api.Event) bool { return strings.HasPrefix(e.Action, "bootc_") && e.Undo != api.UndoNo })
 		if i < 0 {
 			return
 		}
-		switch e := events[i]; {
-		case e.State == api.StateRunning:
-			loading = e.ID
-		case e.State == api.StateDone && e.Undo == api.UndoYes && e.ID != told && (e.ID == loading || e.Time >= since):
-			told = e.ID
-			l.tell("", notify.Message{Title: e.Title.In(l.Lang), Text: e.Detail.In(l.Lang)}, func(string, string) {})
+		e := events[i]
+		// What got ready before the computer started runs by now.
+		waits := e.Action == "bootc_upgrade" && e.State == api.StateDone && e.Time >= l.Booted().UnixMilli()
+		if !waits || e.Actor != api.ActorSystem || e.Detail.EN == told {
+			return
 		}
-	})
+		if !l.tell("", notify.Message{Title: e.Title.In(l.Lang), Text: e.Detail.In(l.Lang)}, func(string, string) {}) {
+			return
+		}
+		told = e.Detail.EN // it names the version
+		if err := errors.Join(os.MkdirAll(l.State, 0o700), atomicfile.Write(file, []byte(told), 0o600)); err != nil {
+			l.Log.Warn("the message about the update will come again after the next login", "error", err)
+		}
+	}
+	l.sleep(l.Pace.AfterLogin)
+	look()
+	l.announce(l.news, l.Pace.News, look)
 }
 
 // waits tells whether something still waits for approval.
