@@ -131,6 +131,14 @@ func (c *Client) ours(id uint32) bool {
 	return known()
 }
 
+// fromDesktop tells whether a signal is from the program that shows the messages.
+// Any other one could send the same signal straight to this connection.
+func (c *Client) fromDesktop(sender string) bool {
+	var desktop string
+	err := c.conn.BusObject().Call("org.freedesktop.DBus.GetNameOwner", 0, name).Store(&desktop)
+	return err == nil && sender == desktop
+}
+
 // listen begins to hear about messages when the first one is shown.
 func (c *Client) listen(ctx context.Context) error {
 	if c.hears {
@@ -156,7 +164,7 @@ func (c *Client) listen(ctx context.Context) error {
 }
 
 func (c *Client) hear(s *dbus.Signal) {
-	if s.Name == "org.freedesktop.DBus.NameOwnerChanged" && len(s.Body) > 1 && s.Body[0] == name && s.Body[1] != "" {
+	if s.Sender == "org.freedesktop.DBus" && s.Name == "org.freedesktop.DBus.NameOwnerChanged" && len(s.Body) > 1 && s.Body[0] == name && s.Body[1] != "" {
 		// The desktop has ended, and the next one gives these numbers to other messages.
 		c.mu.Lock()
 		clear(c.waiting)
@@ -168,7 +176,7 @@ func (c *Client) hear(s *dbus.Signal) {
 		return
 	}
 	id, ok := s.Body[0].(uint32)
-	if !ok || !c.ours(id) {
+	if !ok || !c.ours(id) || !c.fromDesktop(s.Sender) {
 		return
 	}
 	said, _ := s.Body[1].(string)

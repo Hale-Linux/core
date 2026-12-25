@@ -84,7 +84,11 @@ func TestMessages(t *testing.T) {
 	}
 	id := r.ask("eski kurulumları sil")
 	has("the question", "Memo bir komut çalıştırmak istiyor | rm -r ~/İndirilenler/eski | İzin ver, İzin verme")
-	r.board.choose("yes")
+	r.board.choose("yes") // by a program that only guesses what the button is called
+	if now := r.Current(); now.State != Waiting || len(r.windows) > 0 {
+		t.Errorf("a guess was enough: %+v, %q", now, r.windows)
+	}
+	r.board.press("İzin ver")
 	r.soon("the end", func() bool { return r.desk.ended(id) })
 	has("the end", "eski kurulumları sil | Sildim. Klasör boş. | Memo’da aç")
 	r.board.choose(notify.Default)

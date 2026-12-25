@@ -78,6 +78,17 @@ func TestMessages(t *testing.T) {
 	}
 	say("ActionInvoked", uint32(77), Default) // of another program
 	say("ActivationToken", uint32(77), "-of-another")
+	// Another program sends the same signals, straight to this connection.
+	other, me := bus.Connect(), c.conn.Names()[0]
+	for signal, said := range map[string]string{"ActivationToken": "-forged", "ActionInvoked": Default} {
+		m := &dbus.Message{Type: dbus.TypeSignal, Headers: map[dbus.HeaderField]dbus.Variant{
+			dbus.FieldDestination: dbus.MakeVariant(me), dbus.FieldPath: dbus.MakeVariant(path), dbus.FieldInterface: dbus.MakeVariant(name),
+			dbus.FieldMember: dbus.MakeVariant(signal), dbus.FieldSignature: dbus.MakeVariant(dbus.SignatureOf(id, said))}, Body: []any{id, said}}
+		if call := other.Send(m, nil); call != nil && call.Err != nil {
+			t.Fatal(call.Err)
+		}
+	}
+	hears("")
 	say("ActivationToken", id, "-token")
 	say("ActionInvoked", id, "no")
 	hears("no-token")

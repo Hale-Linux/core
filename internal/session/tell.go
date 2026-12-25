@@ -6,6 +6,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/Hale-Linux/core/internal/api"
+	"github.com/Hale-Linux/core/internal/id"
 	"github.com/Hale-Linux/core/internal/notify"
 	"github.com/Hale-Linux/core/internal/text"
 )
@@ -162,8 +163,11 @@ func (l *Live) tellQuestion(r *request, q *question) {
 	}
 	m := notify.Message{Title: q.title.In(l.Lang), Text: q.about.In(l.Lang), Stay: true}
 	fits := utf8.RuneCountInString(m.Text) <= legible
+	// Plasma presses a button for any program that names its key. So the key of this
+	// one differs each time, and the assistant cannot answer itself by guessing.
+	yes := l.action("yes-"+id.New(), allowIt)
 	if q.clear && fits {
-		m.Actions = []notify.Action{l.action("yes", allowIt), l.action("no", refuseIt)}
+		m.Actions = []notify.Action{yes, l.action("no", refuseIt)}
 	} else { // nobody can say yes to what they do not see
 		if !fits {
 			m.Text = tooLong.In(l.Lang)
@@ -171,11 +175,12 @@ func (l *Live) tellQuestion(r *request, q *question) {
 		m.Actions = []notify.Action{l.action(notify.Default, inMemo), l.action("open", inMemo), l.action("no", refuseIt)}
 	}
 	l.tell(q.step, m, func(action, token string) {
-		if action == "yes" || action == "no" {
-			l.try(action, func() error { return l.Decide(q.id, action == "yes") })
-			return
+		switch action {
+		case yes.Key, "no":
+			l.try(action, func() error { return l.Decide(q.id, action == yes.Key) })
+		case notify.Default, "open":
+			l.try(action, func() error { return l.openWindow(token) })
 		}
-		l.try(action, func() error { return l.openWindow(token) })
 	})
 	if !open() {
 		l.forget(q.step)

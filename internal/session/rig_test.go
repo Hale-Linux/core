@@ -401,10 +401,19 @@ func (b *board) all() []string {
 	return out
 }
 
-// choose clicks on the newest message.
+// choose names an action of the newest message, as the desktop does after a click.
 func (b *board) choose(action string) {
 	b.mu.Lock()
 	do := b.chosen[b.next]
 	b.mu.Unlock()
 	do(action, "token")
+}
+
+// press clicks on the button of the newest message that says so.
+func (b *board) press(label string) {
+	b.mu.Lock()
+	i := slices.IndexFunc(b.messages[b.next].Actions, func(a notify.Action) bool { return a.Label == label })
+	key := b.messages[b.next].Actions[i].Key
+	b.mu.Unlock()
+	b.choose(key)
 }
