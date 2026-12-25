@@ -103,11 +103,15 @@ func plain(s string) string {
 	return strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;").Replace(s)
 }
 
-// Close takes a message away.
+// Close takes a message with actions away, unless it is gone already.
 func (c *Client) Close(ctx context.Context, id uint32) error {
 	c.mu.Lock()
+	there := c.waiting[id] != nil
 	delete(c.waiting, id)
 	c.mu.Unlock()
+	if !there {
+		return nil
+	}
 	return c.conn.Object(name, path).CallWithContext(ctx, name+".CloseNotification", dbus.FlagNoAutoStart, id).Err
 }
 
@@ -132,8 +136,13 @@ func (c *Client) listen(ctx context.Context) error {
 	if c.hears {
 		return nil
 	}
-	if err := c.conn.AddMatchSignalContext(ctx, dbus.WithMatchSender(name), dbus.WithMatchInterface(name), dbus.WithMatchObjectPath(path)); err != nil {
-		return err
+	for _, rule := range [][]dbus.MatchOption{
+		{dbus.WithMatchSender(name), dbus.WithMatchInterface(name), dbus.WithMatchObjectPath(path)},
+		{dbus.WithMatchSender("org.freedesktop.DBus"), dbus.WithMatchMember("NameOwnerChanged"), dbus.WithMatchArg(0, name)},
+	} {
+		if err := c.conn.AddMatchSignalContext(ctx, rule...); err != nil {
+			return err
+		}
 	}
 	c.hears = true
 	signals := make(chan *dbus.Signal, 16)
@@ -147,6 +156,14 @@ func (c *Client) listen(ctx context.Context) error {
 }
 
 func (c *Client) hear(s *dbus.Signal) {
+	if s.Name == "org.freedesktop.DBus.NameOwnerChanged" && len(s.Body) > 1 && s.Body[0] == name && s.Body[1] != "" {
+		// The desktop has ended, and the next one gives these numbers to other messages.
+		c.mu.Lock()
+		clear(c.waiting)
+		clear(c.tokens)
+		c.mu.Unlock()
+		return
+	}
 	if s.Path != path || len(s.Body) < 2 {
 		return
 	}

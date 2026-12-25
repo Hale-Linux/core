@@ -150,3 +150,41 @@ func TestSlowDesktop(t *testing.T) {
 		t.Error("a choice that came before the number of the message was lost")
 	}
 }
+
+// A desktop that starts again counts from the beginning: the number of a message
+// belongs to another program then.
+func TestDesktopStartsAgain(t *testing.T) {
+	bus := bustest.New(t)
+	b := &board{shown: make(chan []any, 9), closed: make(chan uint32, 9)}
+	start := func() *dbus.Conn {
+		t.Helper()
+		desktop := bus.Own(name)
+		if err := desktop.Export(b, path, name); err != nil {
+			t.Fatal(err)
+		}
+		return desktop
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	c := New(bus.Connect(), Sender{"Memo", "com.memo.memo_flutter"})
+	keys := make(chan string, 9)
+	before := start()
+	id, err := c.Show(ctx, Message{Title: "A", Actions: []Action{{Default, "A"}}, Stay: true}, func(key, _ string) { keys <- key })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := before.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := start().Emit(path, name+".ActionInvoked", id, Default); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case key := <-keys:
+		t.Errorf("chosen %q", key)
+	case <-time.After(300 * time.Millisecond):
+	}
+	if err := c.Close(ctx, id); err != nil || len(b.closed) > 0 {
+		t.Error("the message of another program was taken away", err)
+	}
+}
