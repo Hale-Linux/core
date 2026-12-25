@@ -96,6 +96,15 @@ func TestUpdateFromItsMessage(t *testing.T) {
 	is("the version after it", told("45.3"))
 	ready("45.4", api.ActorUser)
 	is("nothing for who fetched a newer one")
+	ready("45.5", api.ActorSystem)
+	is("the version after that", told("45.5"))
+	other := api.Event{ID: "OTHER", Action: "bootc_undo_rollback", State: api.StateRunning, Undo: api.UndoNo}
+	r.haled.does(other)
+	time.Sleep(20 * time.Millisecond)
+	is("the same while nothing is certain", told("45.5"))
+	other.State = api.StateDone
+	r.haled.does(other)
+	is("nothing once another version was chosen")
 }
 
 // Whoever logs in after it got ready is told too: once for each version, and not
@@ -176,5 +185,22 @@ func TestUpdateThatRunsIsNotToldWhileTheClockIsWrong(t *testing.T) {
 	time.Sleep(100 * time.Millisecond)
 	if got := r.board.all(); len(got) > 0 {
 		t.Errorf("it runs already: %q", got)
+	}
+}
+
+// A message that is there stays, also when somebody sets the clock.
+func TestUpdateStaysWhenTheClockIsSet(t *testing.T) {
+	r := setUp(t, func(r *rig) { r.booted = func() time.Time { return r.clock().Add(-2 * time.Hour) } })
+	r.soon("haled is heard", func() bool { r.haled.mu.Lock(); defer r.haled.mu.Unlock(); return r.haled.hear != nil })
+	r.haled.does(version("READY", "45.2", api.ActorSystem, time.Now().Add(-time.Hour)))
+	want := []string{told("45.2")}
+	r.soon("the message", func() bool { return slices.Equal(r.board.all(), want) })
+	for _, by := range []time.Duration{-3 * time.Hour, 6 * time.Hour} {
+		r.pass(by)
+		r.haled.does(api.Event{ID: by.String(), Action: "restart"})
+		time.Sleep(50 * time.Millisecond)
+		if got := r.board.all(); !slices.Equal(got, want) {
+			t.Errorf("the clock was set by %s: %q", by, got)
+		}
 	}
 }

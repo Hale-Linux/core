@@ -94,24 +94,26 @@ func (l *Live) followUpdates() {
 			l.Log.Warn("the events of the system cannot be read", "error", err)
 			return false
 		}
-		// The last thing that changed which version starts next.
-		i := slices.IndexFunc(events, func(e api.Event) bool { return strings.HasPrefix(e.Action, "bootc_") && e.Undo != api.UndoNo })
+		// The last thing that changed which version starts next. Taking something back does
+		// that too, and the event that it undoes stays where it was in the list.
+		i := slices.IndexFunc(events, func(e api.Event) bool {
+			return strings.HasPrefix(e.Action, "bootc_") && (e.Undo != api.UndoNo || e.State == api.StateDone && strings.HasPrefix(e.Action, "bootc_undo_"))
+		})
 		if i < 0 {
 			return true
 		}
 		e := events[i]
+		ready := e.Action == "bootc_upgrade" && e.State == api.StateDone && e.Actor == api.ActorSystem
+		if ready && e.Detail.EN == told {
+			return true // whatever the clock says by now
+		}
+		l.forget(newVersion) // cancelled, or something else starts next
 		// What got ready before the computer started runs by now. So does what seems to lie
 		// ahead: the clock can be hours behind until the computer has reached the network.
 		began := time.UnixMilli(e.Time)
-		waits := e.Action == "bootc_upgrade" && e.State == api.StateDone && !began.Before(l.Booted()) && !began.After(l.Now())
-		if !waits || e.Actor != api.ActorSystem {
-			l.forget(newVersion) // cancelled, or something else starts next
+		if !ready || began.Before(l.Booted()) || began.After(l.Now()) {
 			return true
 		}
-		if e.Detail.EN == told {
-			return true
-		}
-		l.forget(newVersion) // it names the one before
 		if !l.tellVersion(e) {
 			return false
 		}
