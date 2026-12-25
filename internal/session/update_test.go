@@ -12,17 +12,18 @@ import (
 	"time"
 
 	"github.com/Hale-Linux/core/internal/api"
+	"github.com/Hale-Linux/core/internal/notify"
 	"github.com/Hale-Linux/core/internal/text"
 )
 
 // version is what haled notes when it has made a version ready.
 func version(id, name, actor string, began time.Time) api.Event {
 	return api.Event{ID: id, Time: began.UnixMilli(), Actor: actor, Tool: "sys_package_env", Action: "bootc_upgrade", State: api.StateDone, Undo: api.UndoYes,
-		Title: text.New("Sistem güncellemesi hazır", "The system update is ready"), Detail: text.New("Bilgisayarı yeniden başlatınca sürüm "+name+" geçer.", "Version "+name+" starts with the next restart.")}
+		Title: text.New("Sistem güncellemesi hazır", "The system update is ready"), Detail: text.New("Bilgisayarı yeniden başlatınca sürüm "+name+" açılır.", "Version "+name+" starts with the next restart.")}
 }
 
 func told(name string) string {
-	return "Sistem güncellemesi hazır | Bilgisayarı yeniden başlatınca sürüm " + name + " geçer. | "
+	return "Sistem güncellemesi hazır | Bilgisayarı yeniden başlatınca sürüm " + name + " açılır. | Hale Merkezi’nde aç, Yeniden başlat"
 }
 
 // A new version that got ready by itself is told while somebody works, once.
@@ -55,7 +56,46 @@ func TestUpdateIsTold(t *testing.T) {
 		t.Errorf("told again: %q", got)
 	}
 	does(version("NEWER", "45.3", api.ActorSystem, time.Now()))
-	r.soon("the version after it", func() bool { return slices.Equal(r.board.all(), []string{told("45.2"), told("45.3")}) })
+	r.soon("only the version after it", func() bool { return slices.Equal(r.board.all(), []string{told("45.3")}) })
+}
+
+// One click on the message is enough for the new version. It is Hale Center that
+// tells, and the message waits for somebody who is away.
+func TestUpdateFromItsMessage(t *testing.T) {
+	r := setUp(t)
+	r.soon("haled is heard", func() bool { r.haled.mu.Lock(); defer r.haled.mu.Unlock(); return r.haled.hear != nil })
+	ready := func(name, actor string) api.Event {
+		e := version(name, name, actor, time.Now())
+		r.haled.does(e)
+		return e
+	}
+	is := func(what string, want ...string) {
+		t.Helper()
+		r.soon(what, func() bool { return slices.Equal(r.board.all(), want) })
+	}
+	first := ready("45.2", api.ActorSystem)
+	is("the message", told("45.2"))
+	r.board.mu.Lock()
+	for _, m := range r.board.messages {
+		if m.From != (notify.Sender{Name: "Hale Merkezi", Entry: "org.halelinux.center"}) || !m.Stay {
+			t.Errorf("the message is %+v", m)
+		}
+	}
+	r.board.mu.Unlock()
+	r.board.choose("restart")
+	r.board.choose(notify.Default)
+	r.restart = errors.New("no such name")
+	r.board.choose("restart")
+	if want := []string{"restart", "updates token", "restart", "updates token"}; !slices.Equal(r.center, want) {
+		t.Errorf("the choices did %q, want %q", r.center, want)
+	}
+	first.State, first.Undo = api.StateUndone, api.UndoDone
+	r.haled.does(first)
+	is("nothing once it is cancelled")
+	ready("45.3", api.ActorSystem)
+	is("the version after it", told("45.3"))
+	ready("45.4", api.ActorUser)
+	is("nothing for who fetched a newer one")
 }
 
 // Whoever logs in after it got ready is told too: once for each version, and not

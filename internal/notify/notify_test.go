@@ -47,7 +47,7 @@ func TestMessages(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-	c := New(bus.Connect(), "Memo", "com.memo.memo_flutter")
+	c := New(bus.Connect(), Sender{"Memo", "com.memo.memo_flutter"})
 	keys := make(chan string, 9)
 	id, err := c.Show(ctx, Message{Title: "Bitti\n", Text: "<b>7</b> & 8", Actions: []Action{{Default, "Göster"}, {"no", "Kapat"}}, Stay: true}, func(key, token string) { keys <- key + token })
 	if err != nil || id != 1 {
@@ -84,11 +84,11 @@ func TestMessages(t *testing.T) {
 	say("ActionInvoked", id, Default) // only the first choice counts
 	hears("")
 
-	id, err = c.Show(ctx, Message{Title: "A", Actions: []Action{{Default, "Göster"}}}, func(key, token string) { keys <- key + token })
+	id, err = c.Show(ctx, Message{From: Sender{"Hale", "hale"}, Title: "A", Actions: []Action{{Default, "Göster"}}}, func(key, token string) { keys <- key + token })
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := <-b.shown; got[6] != int32(-1) {
+	if got := <-b.shown; got[0] != "Hale" || got[5] != "hale" || got[6] != int32(-1) {
 		t.Errorf("the desktop got %v", got)
 	}
 	if err := c.Close(ctx, id); err != nil || <-b.closed != id {
@@ -110,7 +110,7 @@ func TestSlowDesktop(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-	c := New(bus.Connect(), "Memo", "com.memo.memo_flutter")
+	c := New(bus.Connect(), Sender{"Memo", "com.memo.memo_flutter"})
 	keys := make(chan string, 9)
 	choose := func(key, _ string) { keys <- key }
 	old, err := c.Show(ctx, Message{Title: "A", Actions: []Action{{"a", "A"}}}, choose)

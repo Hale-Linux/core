@@ -399,7 +399,7 @@ func TestProgress(t *testing.T) {
 	b.Lines <- `{"type":"ProgressBytes","task":"pulling","bytes":0,"bytesTotal":500}`
 	close(b.Lines)
 	eventually(t, "it is done", func() bool { return b.event(p.ID).State == api.StateDone })
-	if e := b.event(p.ID); e.Progress != nil || e.Undo != api.UndoYes || !strings.Contains(e.Detail.TR, "sürüm 45.2 geçer") {
+	if e := b.event(p.ID); e.Progress != nil || e.Undo != api.UndoYes || !strings.Contains(e.Detail.TR, "sürüm 45.2 açılır") {
 		t.Errorf("got %+v", e)
 	}
 	raw, err := os.ReadFile(filepath.Join(b.dir, "journal.jsonl"))

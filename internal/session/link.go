@@ -67,12 +67,17 @@ func Here(bus *dbus.Conn, runtime, home, state string) Place {
 
 // show opens the window of the assistant.
 func show(ctx context.Context, token string, what ...string) error {
+	return open(ctx, "com.memo.memo_flutter", token, append([]string{"memo", "gui"}, what...)...)
+}
+
+// open starts a program with a window. app is its desktop file without the ending.
+func open(ctx context.Context, app, token string, command ...string) error {
 	// In a unit with the name Plasma expects, so that it belongs to the app.
-	args := []string{"--user", "--quiet", "--collect", "--slice=app.slice", "--unit=app-com.memo.memo_flutter@" + id.New() + ".service"}
+	args := []string{"--user", "--quiet", "--collect", "--slice=app.slice", "--unit=app-" + app + "@" + id.New() + ".service"}
 	if token != "" {
 		args = append(args, "--setenv=XDG_ACTIVATION_TOKEN="+token)
 	}
-	args = append(append(args, "--", "memo", "gui"), what...)
+	args = append(append(args, "--"), command...)
 	if out, err := exec.CommandContext(ctx, "systemd-run", args...).CombinedOutput(); err != nil {
 		return fmt.Errorf("open the window: %w: %.200s", err, out)
 	}

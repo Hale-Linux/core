@@ -122,7 +122,7 @@ func imageUpgrade(ctx context.Context, w *World, c Call) (*Plan, error) {
 			return Result{}, problem("Güncelleme hazırlanamadı, şimdiki sürüm aynen duruyor.", "The update could not be prepared. The current version is untouched.", now.json())
 		}
 		dislike(w, "")
-		return Result{Output: now.json(), Detail: text.New("Bilgisayarı yeniden başlatınca sürüm %s geçer.", "Version %s starts with the next restart.").WithT(now.name(now.Next)),
+		return Result{Output: now.json(), Detail: text.New("Bilgisayarı yeniden başlatınca sürüm %s açılır.", "Version %s starts with the next restart.").WithT(now.name(now.Next)),
 			Back: back(toolPackages, "bootc_undo_upgrade", map[string]string{"digest": now.Next.Digest})}, nil
 	}
 	return plan, nil
@@ -242,7 +242,7 @@ func imageRollback(ctx context.Context, w *World, _ Call) (*Plan, error) {
 				return Result{}, failure(err, "Bekleyen güncelleme iptal edilemedi.", "The waiting update could not be dropped.")
 			}
 		}
-		return swapImages(ctx, w, true, i.drops(w), text.New("Bilgisayarı yeniden başlatınca sürüm %s geçer.", "Version %s starts with the next restart.").WithT(i.name(i.Previous)),
+		return swapImages(ctx, w, true, i.drops(w), text.New("Bilgisayarı yeniden başlatınca sürüm %s açılır.", "Version %s starts with the next restart.").WithT(i.name(i.Previous)),
 			back(toolPackages, "bootc_undo_rollback", map[string]string{"digest": i.Running.Digest}))
 	}
 	return plan, nil

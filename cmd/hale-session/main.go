@@ -167,6 +167,8 @@ func here(bus, system *dbus.Conn, lang string, log *slog.Logger) (p session.Part
 		Booted:  booted,
 		Copies:  filepath.Join(dir, "hale", "pictures"),
 		Design:  filepath.Join(config, "hale", "look.json"),
-		Notices: notify.New(bus, "Memo", "com.memo.memo_flutter"),
+		Notices: notify.New(bus, notify.Sender{Name: "Memo", Entry: "com.memo.memo_flutter"}),
+		Center:  session.Center,
+		Restart: func(ctx context.Context) error { return session.Restart(ctx, bus) },
 	}, nil
 }

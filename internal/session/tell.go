@@ -23,6 +23,9 @@ var (
 	refuseIt   = text.New("İzin verme", "Don’t allow")
 	inMemo     = text.New("Memo’da aç", "Open in Memo")
 	againIt    = text.New("Yeniden dene", "Try again")
+	inCenter   = text.New("Hale Merkezi’nde aç", "Open in Hale Center")
+	restartIt  = text.New("Yeniden başlat", "Restart")
+	centerName = text.New("Hale Merkezi", "Hale Center")
 	tooLong    = text.New("Buraya sığmıyor, tamamı Memo’nun penceresinde.", "It does not fit here. All of it is in Memo’s window.")
 	notWorked  = text.New("Olmadı: %s", "Didn’t work: %s")
 )
@@ -115,6 +118,30 @@ func (l *Live) tellPending(p api.Pending) {
 	if !l.waits(p.ID) { // decided while the message was on its way
 		l.forget(p.ID)
 	}
+}
+
+// newVersion is the message about a version of the system that waits for a restart.
+const newVersion = "version"
+
+// tellVersion says that a new version of the system waits. It stays until somebody
+// has seen it: whoever restarts from here has the new version with one click.
+func (l *Live) tellVersion(e api.Event) bool {
+	from := notify.Sender{Name: centerName.In(l.Lang), Entry: "org.halelinux.center"}
+	return l.tell(newVersion, notify.Message{From: from, Title: e.Title.In(l.Lang), Text: e.Detail.In(l.Lang), Stay: true,
+		Actions: []notify.Action{l.action(notify.Default, inCenter), l.action("restart", restartIt)}},
+		func(action, token string) {
+			// The desktop's question has to start first, which a slow computer takes long for.
+			ctx, cancel := context.WithTimeout(l.ctx, time.Minute)
+			defer cancel()
+			if action == "restart" {
+				err := l.Restart(ctx)
+				if err == nil {
+					return
+				}
+				l.Log.Warn("the desktop cannot restart the computer", "error", err) // Hale Center can
+			}
+			l.try(action, func() error { return l.Center(ctx, "updates", token) })
+		})
 }
 
 // legible is how long something may be to be allowed on a message, where the

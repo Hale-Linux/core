@@ -28,8 +28,13 @@ const (
 // Action is something a person can choose on a message.
 type Action struct{ Key, Label string }
 
+// Sender is a program in whose name a message appears: what people call it, and its
+// desktop file without the ending, which lends the message its icon and settings.
+type Sender struct{ Name, Entry string }
+
 // Message is what appears.
 type Message struct {
+	From        Sender // instead of the client's own name
 	Title, Text string // plain text
 	Actions     []Action
 	Stay        bool   // until somebody closes it or it is taken away
@@ -38,8 +43,8 @@ type Message struct {
 
 // Client shows messages under one name.
 type Client struct {
-	conn       *dbus.Conn
-	app, entry string
+	conn *dbus.Conn
+	self Sender
 
 	// showing is held until the desktop has given a message its number, which can
 	// take long while it starts. A choice may be heard of before that.
@@ -51,10 +56,9 @@ type Client struct {
 	tokens  map[uint32]string
 }
 
-// New returns a client. app is the name on the messages, entry the program (its
-// desktop file without the ending) that lends them its icon and settings.
-func New(conn *dbus.Conn, app, entry string) *Client {
-	return &Client{conn: conn, app: app, entry: entry, waiting: map[uint32]func(action, token string){}, tokens: map[uint32]string{}}
+// New returns a client. Its messages are from self unless they say otherwise.
+func New(conn *dbus.Conn, self Sender) *Client {
+	return &Client{conn: conn, self: self, waiting: map[uint32]func(action, token string){}, tokens: map[uint32]string{}}
 }
 
 // Show puts a message on the desktop. chosen is called with the key of the action
@@ -70,14 +74,18 @@ func (c *Client) Show(ctx context.Context, m Message, chosen func(action, token 
 	for _, a := range m.Actions {
 		actions = append(actions, a.Key, a.Label)
 	}
+	from := m.From
+	if from == (Sender{}) {
+		from = c.self
+	}
 	limit := int32(-1) // as long as the desktop thinks right
-	hints := map[string]dbus.Variant{"desktop-entry": dbus.MakeVariant(c.entry)}
+	hints := map[string]dbus.Variant{"desktop-entry": dbus.MakeVariant(from.Entry)}
 	if m.Stay {
 		limit = 0
 		hints["resident"] = dbus.MakeVariant(false)
 	}
 	var id uint32
-	err := c.conn.Object(name, path).CallWithContext(ctx, name+".Notify", 0, c.app, m.Replaces, "",
+	err := c.conn.Object(name, path).CallWithContext(ctx, name+".Notify", 0, from.Name, m.Replaces, "",
 		text.Clean(m.Title, maxTitle), plain(text.Clean(m.Text, maxText)), actions, hints, limit).Store(&id)
 	if err != nil {
 		return 0, err

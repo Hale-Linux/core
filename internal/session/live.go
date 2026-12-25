@@ -46,6 +46,10 @@ type Parts struct {
 	Copies  string // a folder in memory for the pictures of chats
 	Design  string // the file with the look that the person made
 	Notices Notices
+	// Center opens Hale Center on one of its pages. token lets it come to the front.
+	Center func(ctx context.Context, page, token string) error
+	// Restart restarts the computer, after a last question to the person.
+	Restart func(ctx context.Context) error
 	Out     Listener
 	Log     *slog.Logger
 	Now     func() time.Time
@@ -102,7 +106,7 @@ type Live struct {
 	choice   string
 	looked   time.Time // when somebody last read what goes on
 	shown    View
-	notices  map[string]uint32 // messages about what waits, by its id
+	notices  map[string]uint32 // messages about what waits, by its id or newVersion
 }
 
 // NewLive prepares everything. Nothing happens before Run.

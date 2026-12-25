@@ -36,6 +36,8 @@ type rig struct {
 	wake     error  // what waking the assistant ends with
 	woken    int
 	windows  []string // chat and token of each time the window was opened
+	center   []string // page and token of each time Hale Center was opened, or "restart"
+	restart  error    // what a restart ends with
 	status   func() (Model, error)
 	settings string
 	out      Listener     // instead of desk
@@ -92,6 +94,14 @@ func setUp(t *testing.T, before ...func(*rig)) *rig {
 			return nil
 		}},
 		Place: *r.place,
+		Center: func(_ context.Context, page, token string) error {
+			r.center = append(r.center, page+" "+token)
+			return nil
+		},
+		Restart: func(context.Context) error {
+			r.center = append(r.center, "restart")
+			return r.restart
+		},
 	})
 	ended := make(chan struct{})
 	go func() { r.Run(); close(ended) }()

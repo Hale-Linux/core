@@ -14,7 +14,6 @@ import (
 	"github.com/Hale-Linux/core/internal/atomicfile"
 	"github.com/Hale-Linux/core/internal/journal"
 	"github.com/Hale-Linux/core/internal/memo"
-	"github.com/Hale-Linux/core/internal/notify"
 	"github.com/Hale-Linux/core/internal/system"
 )
 
@@ -105,10 +104,15 @@ func (l *Live) followUpdates() {
 		// ahead: the clock can be hours behind until the computer has reached the network.
 		began := time.UnixMilli(e.Time)
 		waits := e.Action == "bootc_upgrade" && e.State == api.StateDone && !began.Before(l.Booted()) && !began.After(l.Now())
-		if !waits || e.Actor != api.ActorSystem || e.Detail.EN == told {
+		if !waits || e.Actor != api.ActorSystem {
+			l.forget(newVersion) // cancelled, or something else starts next
 			return true
 		}
-		if !l.tell("", notify.Message{Title: e.Title.In(l.Lang), Text: e.Detail.In(l.Lang)}, func(string, string) {}) {
+		if e.Detail.EN == told {
+			return true
+		}
+		l.forget(newVersion) // it names the one before
+		if !l.tellVersion(e) {
 			return false
 		}
 		told = e.Detail.EN // it names the version
