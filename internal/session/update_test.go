@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/Hale-Linux/core/internal/api"
@@ -105,6 +107,22 @@ func TestUpdateFromItsMessage(t *testing.T) {
 	other.State = api.StateDone
 	r.haled.does(other)
 	is("nothing once another version was chosen")
+}
+
+// The desktop may take all the time it gets for its question. Hale Center opens then, too.
+func TestUpdateWhenTheDesktopDoesNotAnswer(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		b := &board{messages: map[uint32]notify.Message{}, chosen: map[uint32]func(string, string){}}
+		opened := errors.New("nobody tried")
+		l := &Live{ctx: t.Context(), notices: map[string]uint32{}, Parts: Parts{Notices: b, Log: slog.New(slog.DiscardHandler),
+			Restart: func(ctx context.Context) error { <-ctx.Done(); return ctx.Err() },
+			Center:  func(ctx context.Context, _, _ string) error { opened = ctx.Err(); return opened }}}
+		l.tellVersion(version("NEW", "45.2", api.ActorSystem, time.Now()))
+		b.choose("restart")
+		if opened != nil {
+			t.Errorf("Hale Center does not open: %v", opened)
+		}
+	})
 }
 
 // Whoever logs in after it got ready is told too: once for each version, and not

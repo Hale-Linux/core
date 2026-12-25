@@ -130,16 +130,18 @@ func (l *Live) tellVersion(e api.Event) bool {
 	return l.tell(newVersion, notify.Message{From: from, Title: e.Title.In(l.Lang), Text: e.Detail.In(l.Lang), Stay: true,
 		Actions: []notify.Action{l.action(notify.Default, inCenter), l.action("restart", restartIt)}},
 		func(action, token string) {
-			// The desktop's question has to start first, which a slow computer takes long for.
-			ctx, cancel := context.WithTimeout(l.ctx, time.Minute)
-			defer cancel()
 			if action == "restart" {
+				// The desktop's question has to start first, which a slow computer takes long for.
+				ctx, cancel := context.WithTimeout(l.ctx, time.Minute)
+				defer cancel()
 				err := l.Restart(ctx)
 				if err == nil {
 					return
 				}
 				l.Log.Warn("the desktop cannot restart the computer", "error", err) // Hale Center can
 			}
+			ctx, cancel := context.WithTimeout(l.ctx, busLimit)
+			defer cancel()
 			l.try(action, func() error { return l.Center(ctx, "updates", token) })
 		})
 }
