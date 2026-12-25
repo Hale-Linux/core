@@ -328,6 +328,28 @@ func TestReplacesWhatCannotBeUsed(t *testing.T) {
 	}
 }
 
+// The keyboards are in one folder today, and old programs find them in another one. Either of them is enough.
+func TestFindsKeyboardsInBothPlaces(t *testing.T) {
+	for _, dir := range []string{"usr/share/xkeyboard-config-2", "usr/share/X11/xkb", "usr/share/gone"} {
+		c := newPC(t, plan)
+		keys := c.get("usr/share/xkeyboard-config-2/symbols/tr")
+		if err := os.RemoveAll(c.file("usr/share/xkeyboard-config-2")); err != nil {
+			t.Fatal(err)
+		}
+		c.put(dir+"/symbols/tr", keys)
+		if err, _ := c.start(); err != nil {
+			t.Fatal(err)
+		}
+		want := "KEYMAP=tr-f\nFONT=eurlatgr\nXKBLAYOUT=tr\nXKBMODEL=pc105\nXKBVARIANT=f\n"
+		if dir == "usr/share/gone" {
+			want = "KEYMAP=tr\nFONT=eurlatgr\nXKBLAYOUT=tr\nXKBMODEL=pc105\n"
+		}
+		if got := c.get("etc/vconsole.conf"); got != want {
+			t.Errorf("%s: %q, want %q", dir, got, want)
+		}
+	}
+}
+
 func TestLanguageWithOtherFormats(t *testing.T) {
 	c := newPC(t, strings.Replace(strings.Replace(plan, `"language":"tr"`, `"language":"en"`, 1), "tr_TR.UTF-8", "de_DE.UTF-8", 1))
 	if err, _ := c.start(); err != nil {

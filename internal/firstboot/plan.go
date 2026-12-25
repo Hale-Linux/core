@@ -191,7 +191,11 @@ func hostname(name string) bool {
 }
 
 func layout(root, name string) bool {
-	return name != "" && len(name) <= 32 && only(name, alphanumeric+"_-") && isFile(filepath.Join(root, "usr/share/X11/xkb/symbols", name))
+	if name == "" || len(name) > 32 || !only(name, alphanumeric+"_-") {
+		return false
+	}
+	_, err := symbols(root, name)
+	return err == nil
 }
 
 func variant(root string, k Keyboard) bool {
@@ -201,8 +205,19 @@ func variant(root string, k Keyboard) bool {
 	if len(k.Variant) > 48 || !only(k.Variant, alphanumeric+"_-") {
 		return false
 	}
-	symbols, err := os.ReadFile(filepath.Join(root, "usr/share/X11/xkb/symbols", k.Layout))
-	return err == nil && bytes.Contains(symbols, fmt.Appendf(nil, "xkb_symbols %q", k.Variant))
+	keys, err := symbols(root, k.Layout)
+	return err == nil && bytes.Contains(keys, fmt.Appendf(nil, "xkb_symbols %q", k.Variant))
+}
+
+// symbols reads what the system knows of a keyboard. The second folder is only a link that Fedora keeps for old programs. On the day it goes,
+// nobody may get another keyboard than the one with which the password was chosen.
+func symbols(root, layout string) (keys []byte, err error) {
+	for _, dir := range []string{"usr/share/xkeyboard-config-2", "usr/share/X11/xkb"} {
+		if keys, err = os.ReadFile(filepath.Join(root, dir, "symbols", layout)); err == nil {
+			return keys, nil
+		}
+	}
+	return nil, err
 }
 
 func isDir(name string) bool {

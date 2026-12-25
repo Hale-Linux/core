@@ -68,7 +68,7 @@ func newPC(t *testing.T, plan string) *pc {
 		"etc/greetd/config.toml": "[terminal]\nvt = 1\n\n[default_session]\ncommand = \"/usr/libexec/hale/hale-greeter\"\nuser = \"greetd\"\n",
 		"usr/bin/fish":           "", "usr/lib/memo/setup": "", "usr/lib/locale/tr_TR.utf8/LC_TIME": "", "usr/lib/locale/en_US.utf8/LC_TIME": "", "usr/lib/locale/de_DE.utf8/LC_TIME": "",
 		"usr/share/zoneinfo/Europe/Istanbul": "TZif", "usr/share/zoneinfo/zone1970.tab": "# comment\nTR\t+4101+02858\tEurope/Istanbul\nUS\t+404251-0740023\tAmerica/New_York\tEastern\n",
-		"usr/share/X11/xkb/symbols/tr": "xkb_symbols \"basic\" {\nxkb_symbols \"f\" {\n", "usr/share/X11/xkb/symbols/us": "xkb_symbols \"basic\" {\n",
+		"usr/share/xkeyboard-config-2/symbols/tr": "xkb_symbols \"basic\" {\nxkb_symbols \"f\" {\n", "usr/share/xkeyboard-config-2/symbols/us": "xkb_symbols \"basic\" {\n",
 		"usr/lib/kbd/keymaps/xkb/tr.map.gz": "", "usr/lib/kbd/keymaps/xkb/tr-f.map.gz": "", "usr/lib/kbd/keymaps/xkb/us.map.gz": "",
 		"usr/share/wayland-sessions/plasma.desktop": "[Desktop Entry]\nExec=/usr/libexec/plasma-dbus-run-session-if-needed /usr/bin/startplasma-wayland\nName=Plasma\n",
 		"sys/fs/selinux/enforce":                    "1", "var/home/.keep": "",
